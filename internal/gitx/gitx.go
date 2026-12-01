@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -33,6 +34,29 @@ func ExitCode(err error) int {
 	return -1
 }
 
+// repoEnv are variables git sets for hooks (and users sometimes export) that
+// pin commands to a particular repository. moreco always says which
+// repository it means by directory, and runs git against both the project
+// and its store, so they must not leak in: inside a hook, GIT_DIR or
+// GIT_INDEX_FILE would make store commands act on the project instead.
+var repoEnv = map[string]bool{
+	"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_INDEX_FILE": true, "GIT_COMMON_DIR": true,
+	"GIT_PREFIX": true, "GIT_OBJECT_DIRECTORY": true, "GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+	"GIT_NAMESPACE": true, "GIT_QUARANTINE_PATH": true,
+}
+
+func cleanEnv() []string {
+	env := os.Environ()
+	out := env[:0:0]
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if !repoEnv[k] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // Run runs git in dir and returns its stdout with surrounding whitespace
 // trimmed.
 func Run(dir string, args ...string) (string, error) {
@@ -44,6 +68,7 @@ func Run(dir string, args ...string) (string, error) {
 func RunRaw(dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = cleanEnv()
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}

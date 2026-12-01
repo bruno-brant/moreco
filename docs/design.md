@@ -138,12 +138,28 @@ from the store; edited ones are reported instead.
 
 ### hook
 
-`git worktree add` runs `post-checkout` with an all-zero previous HEAD. The
-hook detects that and runs `moreco pull`. A fresh worktree has no local edits,
-so this pull cannot conflict. Hooks live in the shared `.git/hooks`, so one
-install covers every worktree of the repo (or use a global `core.hooksPath`).
-The hook never fails the checkout: if the store is unreachable it warns and
-exits 0.
+`moreco hook install` adds a marked block to the repository's
+`post-checkout` hook. Hooks live in the shared git directory, so one install
+covers every worktree of the repo.
+
+- `git worktree add` runs `post-checkout` in the new worktree with an
+  all-zero previous HEAD; the block only calls `moreco hook post-checkout`
+  then, so branch switches cost nothing. A fresh worktree has no local
+  edits, so this pull cannot conflict.
+- The block calls the moreco binary by the absolute path it was installed
+  from, falling back to `moreco` on `PATH`, and does nothing if neither
+  exists.
+- It never fails the checkout: if the store is unreachable it prints a
+  warning (run `moreco pull` later) and exits 0. Credential prompts are
+  disabled. Unlinked repositories are ignored silently.
+- An existing shell hook is kept: the block goes right after its shebang (so
+  a later `exit` cannot skip it) and `moreco hook uninstall` restores the
+  original. A non-shell hook, or a `core.hooksPath` outside the git
+  directory (e.g. a committed `.husky/`), is left alone and moreco prints
+  the block to add by hand.
+- git exports variables such as `GIT_DIR` and `GIT_INDEX_FILE` to hooks;
+  moreco strips them from its own git calls so store commands never act on
+  the project.
 
 ## Deferred
 
@@ -163,4 +179,4 @@ exits 0.
 3. ✅ Worktree state and the three-way file merge (`internal/worktree`,
    `internal/textmerge`).
 4. ✅ CLI: pull, push, status, resolve (`internal/ops`). `diff` not yet.
-5. `hook install`.
+5. ✅ `hook install` / `uninstall` (`internal/hook`).

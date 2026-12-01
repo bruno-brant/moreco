@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/bruno-brant/moreco/internal/hook"
 	"github.com/bruno-brant/moreco/internal/manifest"
 	"github.com/bruno-brant/moreco/internal/ops"
 	"github.com/bruno-brant/moreco/internal/repoid"
@@ -26,6 +27,8 @@ Commands:
   push [-m MESSAGE]   save this worktree's files to the store
   status              compare this worktree, its last sync and the store
   resolve [FILE...]   mark conflicted files as resolved (all if none given)
+  hook install        pull automatically into every new worktree of this repository
+  hook uninstall      remove that hook
 
 The store is cloned to $MORECO_STORE, or to the user cache directory by default.
 `
@@ -57,6 +60,8 @@ func run(args []string, out io.Writer) error {
 		return cmdStatus(args[1:], out)
 	case "resolve":
 		return cmdResolve(args[1:], out)
+	case "hook":
+		return cmdHook(args[1:], out)
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)
 		return nil
@@ -153,6 +158,9 @@ func cmdLink(args []string, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "linked to %q\n", r.Folder)
+	if ok, _, err := hook.Installed(id.Root); err == nil && !ok {
+		fmt.Fprintln(out, "tip: run `moreco hook install` to restore files into new worktrees automatically")
+	}
 	return nil
 }
 
@@ -189,6 +197,13 @@ func cmdInfo(args []string, out io.Writer) error {
 		how = "history; run `moreco link` to add this remote"
 	}
 	fmt.Fprintf(out, "folder:  %s (matched by %s)\nfiles:   %s\n", r.Folder, how, strings.Join(r.Files, ", "))
+	if ok, file, err := hook.Installed(id.Root); err == nil {
+		state := "not installed (run `moreco hook install`)"
+		if ok {
+			state = "installed in " + file
+		}
+		fmt.Fprintf(out, "hook:    %s\n", state)
+	}
 	return nil
 }
 
@@ -332,4 +347,82 @@ func cmdResolve(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "  resolved  %s\n", p)
 	}
 	return nil
+}
+
+func cmdHook(args []string, out io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: moreco hook install|uninstall")
+	}
+	switch args[0] {
+	case "install", "uninstall":
+		if len(args) != 1 {
+			return fmt.Errorf("usage: moreco hook %s", args[0])
+		}
+		id, err := repoid.Identify(".")
+		if err != nil {
+			return err
+		}
+		if args[0] == "uninstall" {
+			file, removed, err := hook.Uninstall(id.Root)
+			if err != nil {
+				return err
+			}
+			if !removed {
+				fmt.Fprintln(out, "no moreco hook installed")
+				return nil
+			}
+			fmt.Fprintf(out, "removed the moreco hook from %s\n", file)
+			return nil
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		file, err := hook.Install(id.Root, exe)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "installed in %s\nnew worktrees of this repository will pull automatically\n", file)
+		return nil
+	case "post-checkout":
+		hookPostCheckout(args[1:])
+		return nil
+	}
+	return fmt.Errorf("unknown hook command %q", args[0])
+}
+
+// hookPostCheckout runs from the git hook. It only acts when a worktree is
+// created (previous HEAD is the null id), and it never fails: a broken or
+// unreachable store must not break `git worktree add`.
+func hookPostCheckout(args []string) {
+	if len(args) == 0 || !hook.IsNullOID(args[0]) {
+		return
+	}
+	os.Setenv("GIT_TERMINAL_PROMPT", "0") // never block on a credential prompt
+	x, err := session(false)
+	if err != nil {
+		if errors.Is(err, manifest.ErrNotLinked) {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "moreco: could not restore files: %v\nmoreco: run `moreco pull` in the new worktree to retry\n", err)
+		return
+	}
+	defer x.Close()
+	r, err := x.Pull()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "moreco: could not restore files: %v\nmoreco: run `moreco pull` in the new worktree to retry\n", err)
+		return
+	}
+	n := 0
+	for _, a := range r.Actions {
+		if a.Kind == ops.Created || a.Kind == ops.Updated {
+			n++
+		}
+	}
+	if n > 0 {
+		fmt.Fprintf(os.Stderr, "moreco: restored %d file(s) from the store (%s)\n", n, r.Folder)
+	}
+	if c := r.Conflicts(); len(c) > 0 {
+		fmt.Fprintf(os.Stderr, "moreco: %d file(s) in conflict; see `moreco status`\n", len(c))
+	}
 }

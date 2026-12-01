@@ -6,16 +6,18 @@ or git worktree. Files are stored byte for byte, so comments and formatting
 survive; pulling merges with local edits like git does.
 
 Status: early but usable: `init`, `link`, `pull`, `push`, `status`,
-`resolve`. The worktree hook is next. See [docs/design.md](docs/design.md).
+`resolve`, `hook install`. See [docs/design.md](docs/design.md).
 
 ```bash
 go install github.com/bruno-brant/moreco/cmd/moreco@latest
 moreco init git@github.com:you/my-configs.git   # an empty private repo
 cd ~/src/my-monorepo && moreco link
 moreco push          # save .vscode files to the store
+moreco hook install  # new worktrees pull automatically
 
-git worktree add ../my-monorepo-feature && cd ../my-monorepo-feature
-moreco pull          # files restored, absolute paths pointing here
+git worktree add ../my-monorepo-feature
+# moreco: restored 2 file(s) from the store (my-monorepo)
+# ...with absolute paths pointing at the new worktree
 ```
 
 Absolute paths to any worktree of the repo are stored as `{{moreco:root}}`

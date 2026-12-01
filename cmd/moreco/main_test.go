@@ -1,0 +1,149 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bruno-brant/moreco/internal/testgit"
+)
+
+// buildBinary compiles moreco once per test into a temp dir.
+func buildBinary(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "moreco")
+	out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput()
+	if err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+type cli struct {
+	t   *testing.T
+	bin string
+}
+
+// run runs a command in dir and returns combined output; it fails the test
+// on error unless allowFail.
+func (c cli) cmd(dir string, env []string, allowFail bool, name string, args ...string) string {
+	c.t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil && !allowFail {
+		c.t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+func (c cli) moreco(dir string, args ...string) string {
+	c.t.Helper()
+	return c.cmd(dir, nil, false, c.bin, args...)
+}
+
+func (c cli) git(dir string, args ...string) string {
+	c.t.Helper()
+	return c.cmd(dir, nil, false, "git", args...)
+}
+
+func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
+	testgit.Isolate(t)
+	t.Setenv("MORECO_STORE", filepath.Join(t.TempDir(), "store"))
+	c := cli{t, buildBinary(t)}
+
+	remote := testgit.BareRemote(t)
+	main := testgit.Repo(t)
+	c.git(main, "remote", "add", "origin", "git@github.com:acme/mono.git")
+	c.moreco(main, "init", remote)
+	if out := c.moreco(main, "link"); !strings.Contains(out, "moreco hook install") {
+		t.Errorf("link should suggest the hook:\n%s", out)
+	}
+	launch := func(root string) string {
+		return "{\n\t// keep me\n\t\"program\": \"" + root + "/apps/api/main.go\",\n}\n"
+	}
+	testgit.WriteFile(t, filepath.Join(main, ".vscode", "launch.json"), launch(main))
+	c.moreco(main, "push")
+	if out := c.moreco(main, "hook", "install"); !strings.Contains(out, "installed in") {
+		t.Fatalf("install: %s", out)
+	}
+	if out := c.moreco(main, "info"); !strings.Contains(out, "hook:    installed") {
+		t.Fatalf("info: %s", out)
+	}
+
+	// New worktree: the hook pulls.
+	wt := filepath.Join(t.TempDir(), "feature")
+	out := c.git(main, "worktree", "add", "-b", "feature", wt)
+	if !strings.Contains(out, "moreco: restored 1 file(s) from the store (mono)") {
+		t.Fatalf("worktree add output:\n%s", out)
+	}
+	got, err := os.ReadFile(filepath.Join(wt, ".vscode", "launch.json"))
+	if err != nil || string(got) != launch(wt) {
+		t.Fatalf("restored file: %v\n%s", err, got)
+	}
+
+	// Ordinary checkouts do not pull: change the store from the worktree,
+	// switch branches in main, and main's file stays as it was.
+	testgit.WriteFile(t, filepath.Join(wt, ".vscode", "launch.json"), "{ \"changed\": true }\n")
+	c.moreco(wt, "push")
+	c.git(main, "checkout", "-q", "-b", "other")
+	if got, _ := os.ReadFile(filepath.Join(main, ".vscode", "launch.json")); string(got) != launch(main) {
+		t.Fatalf("branch switch pulled:\n%s", got)
+	}
+
+	// Inside a hook git may export GIT_DIR / GIT_INDEX_FILE for the project;
+	// they must not leak into store commands.
+	wt2 := filepath.Join(t.TempDir(), "plain")
+	c.git(main, "worktree", "add", "--no-checkout", "-b", "plain", wt2) // no hook run
+	c.git(wt2, "checkout", "-q", "plain")
+	gitDir := strings.TrimSpace(c.git(wt2, "rev-parse", "--absolute-git-dir"))
+	env := []string{"GIT_DIR=" + gitDir, "GIT_INDEX_FILE=" + filepath.Join(gitDir, "index"), "GIT_WORK_TREE=" + wt2}
+	out = c.cmd(wt2, env, false, c.bin, "hook", "post-checkout", strings.Repeat("0", 40), "x", "1")
+	if !strings.Contains(out, "restored 1 file") {
+		t.Fatalf("hook with git env:\n%s", out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(wt2, ".vscode", "launch.json")); string(got) != "{ \"changed\": true }\n" {
+		t.Fatalf("wt2 file: %s", got)
+	}
+	if st := c.git(wt2, "status", "--porcelain", "--untracked-files=no"); st != "" {
+		t.Fatalf("project index touched:\n%s", st)
+	}
+
+	// Unreachable store: the worktree is still created, with a warning.
+	if err := os.Rename(remote, remote+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	wt3 := filepath.Join(t.TempDir(), "offline")
+	out = c.git(main, "worktree", "add", "-b", "offline", wt3)
+	if !strings.Contains(out, "could not restore files") || !strings.Contains(out, "moreco pull") {
+		t.Fatalf("offline output:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(wt3, "README")); err != nil {
+		t.Fatal("worktree not created")
+	}
+
+	// Uninstall.
+	if out := c.moreco(main, "hook", "uninstall"); !strings.Contains(out, "removed") {
+		t.Fatalf("uninstall: %s", out)
+	}
+	if out := c.moreco(main, "hook", "uninstall"); !strings.Contains(out, "no moreco hook installed") {
+		t.Fatalf("second uninstall: %s", out)
+	}
+}
+
+func TestHookIgnoresUnlinkedRepos(t *testing.T) {
+	testgit.Isolate(t)
+	t.Setenv("MORECO_STORE", filepath.Join(t.TempDir(), "store"))
+	c := cli{t, buildBinary(t)}
+	repo := testgit.Repo(t)
+	c.git(repo, "remote", "add", "origin", "git@github.com:acme/unlinked.git")
+	c.moreco(repo, "init", testgit.BareRemote(t))
+	c.moreco(repo, "hook", "install")
+	out := c.git(repo, "worktree", "add", "-b", "x", filepath.Join(t.TempDir(), "x"))
+	if strings.Contains(out, "moreco") {
+		t.Fatalf("unlinked repo should be silent:\n%s", out)
+	}
+}

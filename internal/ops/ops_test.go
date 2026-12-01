@@ -25,7 +25,7 @@ func setup(t *testing.T) *env {
 	t.Helper()
 	testgit.Isolate(t)
 	remote := testgit.BareRemote(t)
-	s, err := store.Init(remote, filepath.Join(t.TempDir(), "store"))
+	s, err := store.Init(remote, filepath.Join(testgit.TempDir(t), "store"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func (e *env) link(s *store.Store, dir, folder string) {
 // worktree adds a linked worktree of the main checkout.
 func (e *env) worktree(name string) string {
 	e.t.Helper()
-	dir := filepath.Join(e.t.TempDir(), name)
+	dir := filepath.Join(testgit.TempDir(e.t), name)
 	testgit.Git(e.t, e.main, "worktree", "add", "--quiet", "-b", name, dir)
 	return dir
 }
@@ -68,7 +68,7 @@ func (e *env) worktree(name string) string {
 // machine returns a second store clone, as on another computer.
 func (e *env) machine() *store.Store {
 	e.t.Helper()
-	s, err := store.Init(e.remote, filepath.Join(e.t.TempDir(), "store2"))
+	s, err := store.Init(e.remote, filepath.Join(testgit.TempDir(e.t), "store2"))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestFirstPushIntoPopulatedFolderRequiresPull(t *testing.T) {
 	e.mustPush(e.main)
 
 	// Another machine's fresh clone that never pulled must not overwrite.
-	clone := filepath.Join(t.TempDir(), "clone")
+	clone := filepath.Join(testgit.TempDir(t), "clone")
 	testgit.Git(t, "", "clone", "--quiet", e.main, clone)
 	testgit.Git(t, clone, "remote", "set-url", "origin", "git@github.com:acme/mono.git")
 	s2 := e.machine()

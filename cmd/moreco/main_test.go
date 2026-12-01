@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -13,7 +14,10 @@ import (
 // buildBinary compiles moreco once per test into a temp dir.
 func buildBinary(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "moreco")
+	bin := filepath.Join(testgit.TempDir(t), "moreco")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput()
 	if err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
@@ -52,7 +56,7 @@ func (c cli) git(dir string, args ...string) string {
 
 func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
 	testgit.Isolate(t)
-	t.Setenv("MORECO_STORE", filepath.Join(t.TempDir(), "store"))
+	t.Setenv("MORECO_STORE", filepath.Join(testgit.TempDir(t), "store"))
 	c := cli{t, buildBinary(t)}
 
 	remote := testgit.BareRemote(t)
@@ -75,7 +79,7 @@ func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
 	}
 
 	// New worktree: the hook pulls.
-	wt := filepath.Join(t.TempDir(), "feature")
+	wt := filepath.Join(testgit.TempDir(t), "feature")
 	out := c.git(main, "worktree", "add", "-b", "feature", wt)
 	if !strings.Contains(out, "moreco: restored 1 file(s) from the store (mono)") {
 		t.Fatalf("worktree add output:\n%s", out)
@@ -96,7 +100,7 @@ func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
 
 	// Inside a hook git may export GIT_DIR / GIT_INDEX_FILE for the project;
 	// they must not leak into store commands.
-	wt2 := filepath.Join(t.TempDir(), "plain")
+	wt2 := filepath.Join(testgit.TempDir(t), "plain")
 	c.git(main, "worktree", "add", "--no-checkout", "-b", "plain", wt2) // no hook run
 	c.git(wt2, "checkout", "-q", "plain")
 	gitDir := strings.TrimSpace(c.git(wt2, "rev-parse", "--absolute-git-dir"))
@@ -116,7 +120,7 @@ func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
 	if err := os.Rename(remote, remote+".gone"); err != nil {
 		t.Fatal(err)
 	}
-	wt3 := filepath.Join(t.TempDir(), "offline")
+	wt3 := filepath.Join(testgit.TempDir(t), "offline")
 	out = c.git(main, "worktree", "add", "-b", "offline", wt3)
 	if !strings.Contains(out, "could not restore files") || !strings.Contains(out, "moreco pull") {
 		t.Fatalf("offline output:\n%s", out)
@@ -136,13 +140,13 @@ func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
 
 func TestHookIgnoresUnlinkedRepos(t *testing.T) {
 	testgit.Isolate(t)
-	t.Setenv("MORECO_STORE", filepath.Join(t.TempDir(), "store"))
+	t.Setenv("MORECO_STORE", filepath.Join(testgit.TempDir(t), "store"))
 	c := cli{t, buildBinary(t)}
 	repo := testgit.Repo(t)
 	c.git(repo, "remote", "add", "origin", "git@github.com:acme/unlinked.git")
 	c.moreco(repo, "init", testgit.BareRemote(t))
 	c.moreco(repo, "hook", "install")
-	out := c.git(repo, "worktree", "add", "-b", "x", filepath.Join(t.TempDir(), "x"))
+	out := c.git(repo, "worktree", "add", "-b", "x", filepath.Join(testgit.TempDir(t), "x"))
 	if strings.Contains(out, "moreco") {
 		t.Fatalf("unlinked repo should be silent:\n%s", out)
 	}

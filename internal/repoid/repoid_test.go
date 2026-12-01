@@ -43,7 +43,7 @@ func TestIdentify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want, _ := filepath.EvalSymlinks(dir); id.Root != want && id.Root != dir {
+	if id.Root != dir {
 		t.Errorf("Root = %s, want %s", id.Root, dir)
 	}
 	if len(id.Remotes) != 2 || id.Remotes[0] != "github.com/acme/app" || id.Remotes[1] != "github.com/me/app" {
@@ -54,7 +54,7 @@ func TestIdentify(t *testing.T) {
 	}
 
 	// A linked worktree has the same identity.
-	wt := filepath.Join(t.TempDir(), "wt")
+	wt := filepath.Join(testgit.TempDir(t), "wt")
 	testgit.Git(t, dir, "worktree", "add", "--quiet", "-b", "feature", wt)
 	wid, err := Identify(wt)
 	if err != nil {
@@ -72,8 +72,8 @@ func TestIdentifyShallowAndEmpty(t *testing.T) {
 	testgit.Git(t, dir, "add", ".")
 	testgit.Git(t, dir, "commit", "--quiet", "-m", "second")
 
-	shallow := filepath.Join(t.TempDir(), "shallow")
-	testgit.Git(t, "", "clone", "--quiet", "--depth", "1", "file://"+dir, shallow)
+	shallow := filepath.Join(testgit.TempDir(t), "shallow")
+	testgit.Git(t, "", "clone", "--quiet", "--depth", "1", testgit.FileURL(dir), shallow)
 	id, err := Identify(shallow)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestIdentifyShallowAndEmpty(t *testing.T) {
 		t.Errorf("Remotes = %v", id.Remotes)
 	}
 
-	empty := filepath.Join(t.TempDir(), "empty")
+	empty := filepath.Join(testgit.TempDir(t), "empty")
 	testgit.Git(t, "", "init", "--quiet", empty)
 	id, err = Identify(empty)
 	if err != nil {
@@ -95,7 +95,7 @@ func TestIdentifyShallowAndEmpty(t *testing.T) {
 		t.Errorf("empty repo identity = %+v", id)
 	}
 
-	if _, err := Identify(t.TempDir()); err == nil {
+	if _, err := Identify(testgit.TempDir(t)); err == nil {
 		t.Error("expected error outside a repository")
 	}
 }

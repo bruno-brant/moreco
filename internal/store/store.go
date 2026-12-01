@@ -65,7 +65,9 @@ func Init(remote, dir string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return nil, err
 	}
-	if _, err := gitx.Run("", "clone", "--quiet", remote, dir); err != nil {
+	// Files are stored byte for byte: no CRLF conversion in the clone (Git
+	// for Windows enables core.autocrlf by default).
+	if _, err := gitx.Run("", "-c", "core.autocrlf=false", "clone", "--quiet", remote, dir); err != nil {
 		return nil, err
 	}
 	s, err := Open(dir)
@@ -104,7 +106,23 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store at %s is not on a branch: %w", dir, err)
 	}
+	if err := ensureByteExact(dir); err != nil {
+		return nil, err
+	}
 	return &Store{Dir: dir, Branch: branch}, nil
+}
+
+// ensureByteExact turns off line-ending conversion in the store clone, so the
+// working files equal the stored blobs (used as merge bases) on every OS.
+func ensureByteExact(dir string) error {
+	for _, kv := range [][2]string{{"core.autocrlf", "false"}, {"core.eol", "lf"}} {
+		if cur, _ := gitx.Run(dir, "config", "--local", "--get", kv[0]); cur != kv[1] {
+			if _, err := gitx.Run(dir, "config", "--local", kv[0], kv[1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // RemoteURL returns the URL of the store's origin remote.

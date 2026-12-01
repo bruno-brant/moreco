@@ -25,4 +25,5 @@ and expanded on pull. Like git, `push` refuses when the store has changes you
 haven't pulled, and `pull` merges them into your local edits; conflicts get
 git-style markers, then `moreco resolve`.
 
-Development: `go test ./...`
+Development: `go test ./...` (needs git). CI runs gofmt, `go vet` and the
+tests on Linux (with `-race`), macOS and Windows.

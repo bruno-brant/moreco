@@ -164,7 +164,8 @@ func TestPushThenPullIntoNewWorktree(t *testing.T) {
 	}
 
 	stored, _ := e.store.ReadFolder("mono")
-	if s := string(stored[launch]); !strings.Contains(s, "{{moreco:root}}/apps/api") || strings.Contains(s, e.main) {
+	// {{moreco:root}} on Unix; {{moreco:root:win}} for a backslash Windows root.
+	if s := string(stored[launch]); !strings.Contains(s, `"program": "{{moreco:root`) || strings.Contains(s, e.main) {
 		t.Fatalf("path not tokenized in store:\n%s", s)
 	}
 

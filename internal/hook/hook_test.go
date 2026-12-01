@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestInstallFreshIdempotentUninstall(t *testing.T) {
 		t.Fatalf("file: %s", file)
 	}
 	fi, _ := os.Stat(file)
-	if fi.Mode()&0o111 == 0 {
+	if runtime.GOOS != "windows" && fi.Mode()&0o111 == 0 {
 		t.Fatal("hook not executable")
 	}
 	first, _ := os.ReadFile(file)
@@ -57,7 +58,7 @@ func TestInstallFreshIdempotentUninstall(t *testing.T) {
 	}
 
 	// From a linked worktree, the same (shared) hook file is used.
-	wt := filepath.Join(t.TempDir(), "wt")
+	wt := filepath.Join(testgit.TempDir(t), "wt")
 	testgit.Git(t, repo, "worktree", "add", "--quiet", "-b", "wt", wt)
 	if f, _, _ := File(wt); f != file {
 		t.Fatalf("worktree hook file: %s", f)
@@ -124,10 +125,13 @@ func TestInstallRefusals(t *testing.T) {
 }
 
 func TestBlockOnlyRunsForNewWorktrees(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("exec-bit semantics differ under Git for Windows' sh; covered by the end-to-end hook test")
+	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
-	dir := t.TempDir()
+	dir := testgit.TempDir(t)
 	log := filepath.Join(dir, "calls")
 	fake := filepath.Join(dir, "it's moreco") // quote in the path
 	testgit.WriteFile(t, fake, "#!/bin/sh\necho \"$@\" >> '"+log+"'\n")

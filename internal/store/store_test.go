@@ -16,7 +16,7 @@ import (
 
 func newStore(t *testing.T, remote string) *Store {
 	t.Helper()
-	s, err := Init(remote, filepath.Join(t.TempDir(), "store"))
+	s, err := Init(remote, filepath.Join(testgit.TempDir(t), "store"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestInitRejectsNonStore(t *testing.T) {
 	testgit.Git(t, seed, "add", ".")
 	testgit.Git(t, seed, "commit", "--quiet", "-m", "broken")
 	testgit.Git(t, seed, "push", "--quiet", remote, "HEAD:refs/heads/main")
-	if _, err := Init(remote, filepath.Join(t.TempDir(), "store")); err == nil {
+	if _, err := Init(remote, filepath.Join(testgit.TempDir(t), "store")); err == nil {
 		t.Fatal("expected manifest error")
 	}
 }
@@ -207,7 +207,7 @@ func TestManifestInStore(t *testing.T) {
 }
 
 func TestLock(t *testing.T) {
-	s := &Store{Dir: filepath.Join(t.TempDir(), "store")}
+	s := &Store{Dir: filepath.Join(testgit.TempDir(t), "store")}
 	defer func(a, b time.Duration) { lockTimeout, lockStale = a, b }(lockTimeout, lockStale)
 	lockTimeout, lockStale = 300*time.Millisecond, time.Hour
 
@@ -262,4 +262,26 @@ func TestLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlock()
+}
+
+func TestNoLineEndingConversion(t *testing.T) {
+	testgit.Isolate(t)
+	// Git for Windows defaults to autocrlf=true; simulate that everywhere.
+	testgit.Git(t, "", "config", "--global", "core.autocrlf", "true")
+	remote := testgit.BareRemote(t)
+	a := newStore(t, remote)
+	content := []byte("{\n\t\"a\": 1\n}\n")
+	if err := a.WriteFolder("mono", map[string][]byte{"x.json": content}); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := a.CommitAndPush("lf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newStore(t, remote)
+	got, _ := b.ReadFolder("mono")
+	at, _ := b.ReadFolderAt(commit, "mono")
+	if string(got["x.json"]) != string(content) || string(at["x.json"]) != string(content) {
+		t.Fatalf("working copy %q / history %q, want %q", got["x.json"], at["x.json"], content)
+	}
 }

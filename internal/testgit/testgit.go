@@ -5,6 +5,8 @@ package testgit
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/bruno-brant/moreco/internal/gitx"
@@ -14,7 +16,7 @@ import (
 // signing, hooks or system config, for the duration of the test.
 func Isolate(t *testing.T) {
 	t.Helper()
-	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	cfg := filepath.Join(TempDir(t), "gitconfig")
 	content := "[user]\n\tname = moreco test\n\temail = test@example.invalid\n" +
 		"[init]\n\tdefaultBranch = main\n" +
 		"[commit]\n\tgpgsign = false\n" +
@@ -25,6 +27,27 @@ func Isolate(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+}
+
+// TempDir is t.TempDir with symlinks resolved (macOS's /var is a symlink to
+// /private/var, and Windows may report 8.3 short names), so paths compare
+// equal to the ones git reports.
+func TempDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// FileURL returns a file:// URL for a local path.
+func FileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if runtime.GOOS == "windows" && !strings.HasPrefix(p, "/") {
+		p = "/" + p // file:///C:/...
+	}
+	return "file://" + p
 }
 
 // Git runs git in dir and fails the test on error.
@@ -40,7 +63,7 @@ func Git(t *testing.T, dir string, args ...string) string {
 // BareRemote creates an empty bare repository and returns its path.
 func BareRemote(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "remote.git")
+	dir := filepath.Join(TempDir(t), "remote.git")
 	Git(t, "", "init", "--quiet", "--bare", dir)
 	return dir
 }
@@ -48,7 +71,7 @@ func BareRemote(t *testing.T) string {
 // Repo creates a repository with one commit and returns its path.
 func Repo(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "project")
+	dir := filepath.Join(TempDir(t), "project")
 	Git(t, "", "init", "--quiet", dir)
 	WriteFile(t, filepath.Join(dir, "README"), "hello\n")
 	Git(t, dir, "add", ".")

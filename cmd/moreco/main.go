@@ -26,6 +26,9 @@ Commands:
   pull                bring this worktree's files up to date, merging local edits
   push [-m MESSAGE]   save this worktree's files to the store
   status              compare this worktree, its last sync and the store
+  diff [--store] [PATH...]
+                      show local edits since the last sync (or, with --store,
+                      the store's changes a pull would bring)
   resolve [FILE...]   mark conflicted files as resolved (all if none given)
   hook install        pull automatically into every new worktree of this repository
   hook uninstall      remove that hook
@@ -35,7 +38,9 @@ The store is cloned to $MORECO_STORE, or to the user cache directory by default.
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "moreco:", err)
+		if err != errDiffFound {
+			fmt.Fprintln(os.Stderr, "moreco:", err)
+		}
 		os.Exit(1)
 	}
 }
@@ -58,6 +63,8 @@ func run(args []string, out io.Writer) error {
 		return cmdPush(args[1:], out)
 	case "status":
 		return cmdStatus(args[1:], out)
+	case "diff":
+		return cmdDiff(args[1:], out)
 	case "resolve":
 		return cmdResolve(args[1:], out)
 	case "hook":
@@ -425,4 +432,105 @@ func hookPostCheckout(args []string) {
 	if c := r.Conflicts(); len(c) > 0 {
 		fmt.Fprintf(os.Stderr, "moreco: %d file(s) in conflict; see `moreco status`\n", len(c))
 	}
+}
+
+// errDiffFound makes `moreco diff --exit-code` exit 1 without a message.
+var errDiffFound = errors.New("")
+
+func cmdDiff(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
+	fromStore := fs.Bool("store", false, "show the store's changes since the last sync (what `pull` would bring)")
+	context := fs.Int("U", 3, "lines of context")
+	color := fs.String("color", "auto", "colorize output: auto, always or never")
+	exitCode := fs.Bool("exit-code", false, "exit with status 1 if there are differences")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	useColor, err := wantColor(*color, out)
+	if err != nil {
+		return err
+	}
+	mode := ops.DiffLocal
+	if *fromStore {
+		mode = ops.DiffStore
+	}
+	// Local edits need no network; incoming changes need a fresh fetch.
+	x, err := session(mode == ops.DiffLocal)
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	diffs, err := x.Diff(mode, cwd, fs.Args())
+	if err != nil {
+		return err
+	}
+	for _, d := range diffs {
+		text := d.Unified(*context)
+		if useColor {
+			text = colorize(text)
+		}
+		fmt.Fprint(out, text)
+	}
+	if *exitCode && len(diffs) > 0 {
+		return errDiffFound
+	}
+	return nil
+}
+
+func wantColor(mode string, out io.Writer) (bool, error) {
+	switch mode {
+	case "always":
+		return true, nil
+	case "never":
+		return false, nil
+	case "auto":
+		if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+			return false, nil
+		}
+		f, ok := out.(*os.File)
+		if !ok {
+			return false, nil
+		}
+		fi, err := f.Stat()
+		return err == nil && fi.Mode()&os.ModeCharDevice != 0, nil
+	}
+	return false, fmt.Errorf("--color must be auto, always or never, not %q", mode)
+}
+
+// colorize applies git's default diff colors.
+func colorize(diff string) string {
+	const (
+		bold, cyan, red, green, reset = "\x1b[1m", "\x1b[36m", "\x1b[31m", "\x1b[32m", "\x1b[m"
+	)
+	lines := strings.SplitAfter(diff, "\n")
+	var b strings.Builder
+	header := true
+	for _, l := range lines {
+		if l == "" {
+			continue
+		}
+		text := strings.TrimSuffix(l, "\n")
+		nl := l[len(text):]
+		switch {
+		case strings.HasPrefix(l, "diff --git "):
+			header = true
+			b.WriteString(bold + text + reset + nl)
+		case strings.HasPrefix(l, "@@"):
+			header = false
+			b.WriteString(cyan + text + reset + nl)
+		case header:
+			b.WriteString(bold + text + reset + nl)
+		case strings.HasPrefix(l, "-"):
+			b.WriteString(red + text + reset + nl)
+		case strings.HasPrefix(l, "+"):
+			b.WriteString(green + text + reset + nl)
+		default:
+			b.WriteString(l)
+		}
+	}
+	return b.String()
 }

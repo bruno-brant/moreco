@@ -420,3 +420,55 @@ func TestStatus(t *testing.T) {
 		t.Fatalf("status:\n%q\nwant\n%q", got, want)
 	}
 }
+
+func TestDiff(t *testing.T) {
+	e := setup(t)
+	write(t, e.main, launch, launchFile(e.main))
+	write(t, e.main, ".vscode/tasks.json", "tasks\n")
+	e.mustPush(e.main)
+	wt := e.worktree("feature")
+	e.pull(wt)
+	write(t, wt, launch, strings.Replace(launchFile(wt), "9229", "9300", 1))
+	e.mustPush(wt)
+
+	// Local edits in main: one changed file, one deleted, one added.
+	write(t, e.main, ".vscode/tasks.json", "tasks v2\n")
+	write(t, e.main, "apps/web/.vscode/launch.json", "new\n")
+	os.Remove(filepath.Join(e.main, launch))
+
+	x := e.session(e.main)
+	local, err := x.Diff(DiffLocal, e.main, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range local {
+		got = append(got, d.Path)
+	}
+	if strings.Join(got, ",") != ".vscode/launch.json,.vscode/tasks.json,apps/web/.vscode/launch.json" {
+		t.Fatalf("local diff files: %v", got)
+	}
+	if u := local[1].Unified(3); !strings.Contains(u, "-tasks\n+tasks v2\n") {
+		t.Fatalf("tasks diff:\n%s", u)
+	}
+	if u := local[0].Unified(3); !strings.Contains(u, "+++ /dev/null") || !strings.Contains(u, e.main+"/apps/api") {
+		t.Fatalf("deleted file diff (with this worktree's paths):\n%s", u)
+	}
+
+	// Filtering by path, relative to the current directory.
+	only, err := x.Diff(DiffLocal, filepath.Join(e.main, "apps"), []string{"web"})
+	if err != nil || len(only) != 1 || only[0].Path != "apps/web/.vscode/launch.json" {
+		t.Fatalf("filtered: %+v %v", only, err)
+	}
+
+	// Incoming changes: the worktree's port change, shown with main's paths.
+	store, err := x.Diff(DiffStore, e.main, nil)
+	if err != nil || len(store) != 1 {
+		t.Fatalf("store diff: %+v %v", store, err)
+	}
+	u := store[0].Unified(3)
+	if !strings.Contains(u, `-			"port": 9229,`) || !strings.Contains(u, `+			"port": 9300,`) ||
+		strings.Contains(u, "{{moreco:root") || !strings.Contains(u, e.main) {
+		t.Fatalf("store diff:\n%s", u)
+	}
+}

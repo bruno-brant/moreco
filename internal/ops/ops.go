@@ -278,6 +278,25 @@ func (x *Session) localFiles() (files map[string][]byte, skipped []string, err e
 	return files, skipped, nil
 }
 
+// localFilesSince is localFiles plus files that were synced (present in
+// base) but no longer match the globs: those still count as tracked by moreco.
+func (x *Session) localFilesSince(base map[string][]byte) (map[string][]byte, []string, error) {
+	local, skipped, err := x.localFiles()
+	if err != nil {
+		return nil, nil, err
+	}
+	for p := range base {
+		if _, ok := local[p]; !ok {
+			if data, ok, err := x.readLocal(p); err != nil {
+				return nil, nil, err
+			} else if ok {
+				local[p] = data
+			}
+		}
+	}
+	return local, skipped, nil
+}
+
 // upToDate reports whether the store's folder is unchanged since the last
 // sync (changes to other projects in the store do not matter).
 func (x *Session) upToDate(head string) (bool, error) {
@@ -416,19 +435,9 @@ func (x *Session) Status() (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	local, skipped, err := x.localFiles()
+	local, skipped, err := x.localFilesSince(base)
 	if err != nil {
 		return nil, err
-	}
-	// Files that were synced but no longer match the globs still count.
-	for p := range base {
-		if _, ok := local[p]; !ok {
-			if data, ok, err := x.readLocal(p); err != nil {
-				return nil, err
-			} else if ok {
-				local[p] = data
-			}
-		}
 	}
 	conflicted := map[string]bool{}
 	for _, p := range x.state.Conflicts {
@@ -470,15 +479,12 @@ func (x *Session) Resolve(cwd string, paths []string) ([]string, error) {
 		return nil, errors.New("there are no conflicts to resolve")
 	}
 	want := map[string]bool{}
-	for _, p := range paths {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(cwd, p)
-		}
-		rel, err := filepath.Rel(x.wt.Root, p)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return nil, fmt.Errorf("%s is outside the worktree", p)
-		}
-		want[filepath.ToSlash(rel)] = true
+	rels, err := x.relPaths(cwd, paths)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range rels {
+		want[rel] = true
 	}
 	var resolved, remaining []string
 	for _, c := range x.state.Conflicts {
@@ -501,6 +507,23 @@ func (x *Session) Resolve(cwd string, paths []string) ([]string, error) {
 	}
 	x.state.Conflicts = remaining
 	return resolved, x.wt.SaveState(x.state)
+}
+
+// relPaths turns paths given relative to cwd (or absolute) into
+// slash-separated paths relative to the worktree root.
+func (x *Session) relPaths(cwd string, paths []string) ([]string, error) {
+	var rels []string
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(cwd, p)
+		}
+		rel, err := filepath.Rel(x.wt.Root, p)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("%s is outside the worktree", p)
+		}
+		rels = append(rels, filepath.ToSlash(rel))
+	}
+	return rels, nil
 }
 
 func (r *Report) add(path string, kind Kind, note string) {

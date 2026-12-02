@@ -97,7 +97,8 @@ own `.git`, e.g. worktrees kept inside the main checkout).
 | `moreco link [--name]` | Register the current repo in the manifest. |
 | `moreco pull` | Fetch the store and bring managed files up to date, merging with local edits. |
 | `moreco push` | Copy managed files into the store, commit, push. |
-| `moreco status` / `diff` | Show local vs. last sync vs. store. |
+| `moreco status` | Per file: changed locally and/or in the store since the last sync. |
+| `moreco diff [--store] [PATH...]` | Unified diff of local edits since the last sync (what `push` sends), or with `--store` of the store's changes (what `pull` brings). Paths shown as in this worktree; output applies with `git apply`. |
 | `moreco resolve <file>` | Mark a conflicted file resolved. |
 | `moreco hook install` | Install a `post-checkout` hook that pulls into new worktrees. |
 
@@ -178,5 +179,5 @@ covers every worktree of the repo.
 2. ✅ Path tokens (`internal/pathtok`).
 3. ✅ Worktree state and the three-way file merge (`internal/worktree`,
    `internal/textmerge`).
-4. ✅ CLI: pull, push, status, resolve (`internal/ops`). `diff` not yet.
+4. ✅ CLI: pull, push, status, diff, resolve (`internal/ops`, `internal/udiff`).
 5. ✅ `hook install` / `uninstall` (`internal/hook`).

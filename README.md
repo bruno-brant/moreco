@@ -6,7 +6,7 @@ or git worktree. Files are stored byte for byte, so comments and formatting
 survive; pulling merges with local edits like git does.
 
 Status: early but usable: `init`, `link`, `pull`, `push`, `status`,
-`resolve`, `hook install`. See [docs/design.md](docs/design.md).
+`diff`, `resolve`, `hook install`. See [docs/design.md](docs/design.md).
 
 ```bash
 go install github.com/bruno-brant/moreco/cmd/moreco@latest
@@ -23,7 +23,8 @@ git worktree add ../my-monorepo-feature
 Absolute paths to any worktree of the repo are stored as `{{moreco:root}}`
 and expanded on pull. Like git, `push` refuses when the store has changes you
 haven't pulled, and `pull` merges them into your local edits; conflicts get
-git-style markers, then `moreco resolve`.
+git-style markers, then `moreco resolve`. `moreco diff` shows your local
+edits since the last sync; `moreco diff --store` shows what a pull would bring.
 
 Development: `go test ./...` (needs git). CI runs gofmt, `go vet` and the
 tests on Linux (with `-race`), macOS and Windows.

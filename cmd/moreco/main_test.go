@@ -151,3 +151,46 @@ func TestHookIgnoresUnlinkedRepos(t *testing.T) {
 		t.Fatalf("unlinked repo should be silent:\n%s", out)
 	}
 }
+
+func TestDiffCommand(t *testing.T) {
+	testgit.Isolate(t)
+	t.Setenv("MORECO_STORE", filepath.Join(testgit.TempDir(t), "store"))
+	c := cli{t, buildBinary(t)}
+	repo := testgit.Repo(t)
+	c.git(repo, "remote", "add", "origin", "git@github.com:acme/mono.git")
+	c.moreco(repo, "init", testgit.BareRemote(t))
+	c.moreco(repo, "link")
+	file := filepath.Join(repo, ".vscode", "launch.json")
+	testgit.WriteFile(t, file, "{\n\t\"port\": 1\n}\n")
+	c.moreco(repo, "push")
+
+	if out := c.moreco(repo, "diff", "--exit-code"); out != "" {
+		t.Fatalf("clean diff: %q", out)
+	}
+	testgit.WriteFile(t, file, "{\n\t\"port\": 2\n}\n")
+	// Not a terminal: no color by default.
+	out := c.cmd(repo, nil, true, c.bin, "diff", "--exit-code")
+	want := "diff --git a/.vscode/launch.json b/.vscode/launch.json\n--- a/.vscode/launch.json\n+++ b/.vscode/launch.json\n" +
+		"@@ -1,3 +1,3 @@\n {\n-\t\"port\": 1\n+\t\"port\": 2\n }\n"
+	if out != want {
+		t.Fatalf("diff:\n%q", out)
+	}
+	cmd := exec.Command(c.bin, "diff", "--exit-code")
+	cmd.Dir = repo
+	if err := cmd.Run(); err == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("--exit-code: %v", err)
+	}
+	if out := c.moreco(repo, "diff", "--color=always"); !strings.Contains(out, "\x1b[32m+\t\"port\": 2\x1b[m") {
+		t.Fatalf("color: %q", out)
+	}
+	if out := c.moreco(repo, "diff", "--store"); out != "" {
+		t.Fatalf("store diff should be empty: %q", out)
+	}
+	// The output applies with git: revert the change through the patch.
+	patch := filepath.Join(testgit.TempDir(t), "p.diff")
+	os.WriteFile(patch, []byte(c.moreco(repo, "diff")), 0o644)
+	c.git(repo, "apply", "-R", patch)
+	if got, _ := os.ReadFile(file); string(got) != "{\n\t\"port\": 1\n}\n" {
+		t.Fatalf("after git apply -R: %q", got)
+	}
+}

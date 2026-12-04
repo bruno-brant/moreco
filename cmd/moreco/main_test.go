@@ -194,3 +194,21 @@ func TestDiffCommand(t *testing.T) {
 		t.Fatalf("after git apply -R: %q", got)
 	}
 }
+
+func TestVersion(t *testing.T) {
+	c := cli{t, buildBinary(t)}
+	if out := c.moreco(testgit.TempDir(t), "version"); !strings.HasPrefix(out, "moreco ") {
+		t.Fatalf("version: %q", out)
+	}
+	bin := filepath.Join(testgit.TempDir(t), "moreco-rel")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	build := exec.Command("go", "build", "-ldflags", "-X main.version=v1.2.3", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out := (cli{t, bin}).moreco(testgit.TempDir(t), "--version"); out != "moreco v1.2.3\n" {
+		t.Fatalf("release version: %q", out)
+	}
+}

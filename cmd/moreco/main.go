@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/bruno-brant/moreco/internal/hook"
@@ -32,6 +33,7 @@ Commands:
   resolve [FILE...]   mark conflicted files as resolved (all if none given)
   hook install        pull automatically into every new worktree of this repository
   hook uninstall      remove that hook
+  version             print the moreco version
 
 The store is cloned to $MORECO_STORE, or to the user cache directory by default.
 `
@@ -69,6 +71,9 @@ func run(args []string, out io.Writer) error {
 		return cmdResolve(args[1:], out)
 	case "hook":
 		return cmdHook(args[1:], out)
+	case "version", "--version":
+		fmt.Fprintln(out, "moreco", versionString())
+		return nil
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)
 		return nil
@@ -533,4 +538,41 @@ func colorize(diff string) string {
 		}
 	}
 	return b.String()
+}
+
+// version is set at release build time: -ldflags "-X main.version=v1.2.3".
+var version = ""
+
+// versionString returns the release version, or for other builds what Go
+// recorded: the module version for `go install ...@vX.Y.Z`, else the commit.
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "(unknown)"
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	rev, dirty := "", false
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev == "" {
+		return "(devel)"
+	}
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	if dirty {
+		rev += "-dirty"
+	}
+	return "(devel " + rev + ")"
 }

@@ -1,0 +1,54 @@
+# Builds release binaries and the GitHub release. Run by
+# .github/workflows/release.yml after it tags a new version.
+version: 2
+
+project_name: moreco
+
+builds:
+  - main: ./cmd/moreco
+    binary: moreco
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Tag }}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: git
+  sort: asc
+  groups:
+    - title: "💥 Breaking changes"
+      regexp: '^💥'
+      order: 0
+    - title: "✨ Features"
+      regexp: '^✨'
+      order: 1
+    - title: "🐛 Fixes"
+      regexp: '^(🐛|🚑|🩹|🔒|🥅)'
+      order: 2
+    - title: "Other changes"
+      order: 999
+  filters:
+    exclude:
+      - '^📝'
+      - '^✅'
+      - '^🧪'
+      - '^👷'
+      - '^💚'
+      - '^🔖'

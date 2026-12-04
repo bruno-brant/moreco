@@ -26,5 +26,5 @@ haven't pulled, and `pull` merges them into your local edits; conflicts get
 git-style markers, then `moreco resolve`. `moreco diff` shows your local
 edits since the last sync; `moreco diff --store` shows what a pull would bring.
 
-Development: `go test ./...` (needs git). CI runs gofmt, `go vet` and the
-tests on Linux (with `-race`), macOS and Windows.
+Development: see [CONTRIBUTING.md](CONTRIBUTING.md). Commits use
+[gitmoji](https://gitmoji.dev).

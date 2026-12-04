@@ -8,6 +8,9 @@ survive; pulling merges with local edits like git does.
 Status: early but usable: `init`, `link`, `pull`, `push`, `status`,
 `diff`, `resolve`, `hook install`. See [docs/design.md](docs/design.md).
 
+Install a binary from the [releases](https://github.com/bruno-brant/moreco/releases),
+or with Go:
+
 ```bash
 go install github.com/bruno-brant/moreco/cmd/moreco@latest
 moreco init git@github.com:you/my-configs.git   # an empty private repo

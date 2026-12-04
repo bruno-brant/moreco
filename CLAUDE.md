@@ -15,3 +15,10 @@ with the emoji character (e.g. `✨ Add moreco diff`), not the `:shortcode:`.
 Pick the emoji for the commit's single intention (✨ feature, 🐛 fix,
 ♻️ refactor, ✅ tests, 📝 docs, 👷 CI, 🔥 removal, ...). Pull request titles
 use the same format.
+
+## Releases
+
+Automatic on push to `main` (`.github/workflows/release.yml`): the version
+bump comes from the gitmojis since the last tag (`internal/release`,
+`go run ./tools/nextversion` to preview). So the gitmoji matters: ✨ releases
+a minor, 🐛 a patch, 💥 a major (minor before 1.0), 📝/✅/👷 nothing.

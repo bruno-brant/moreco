@@ -1,0 +1,17 @@
+# moreco
+
+Go CLI that keeps per-repo editor config in a private git "store" repo and
+restores it into clones and worktrees. Design: `docs/design.md`.
+
+## Commands
+
+- Test: `go test ./...` (needs git; tests create repos in temp dirs)
+- Lint: `gofmt -l .` must print nothing; `go vet ./...`
+
+## Commit messages
+
+Use gitmoji, as described in `CONTRIBUTING.md`: `<emoji> <imperative summary>`,
+with the emoji character (e.g. `✨ Add moreco diff`), not the `:shortcode:`.
+Pick the emoji for the commit's single intention (✨ feature, 🐛 fix,
+♻️ refactor, ✅ tests, 📝 docs, 👷 CI, 🔥 removal, ...). Pull request titles
+use the same format.

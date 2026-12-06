@@ -1,19 +1,19 @@
 // Package release works out the next semantic version from gitmoji commit
 // messages since the last version tag.
 //
-// Bump rules (highest wins):
-//
-//	major  💥, or a "BREAKING CHANGE:" footer
-//	minor  ✨
-//	patch  changes that affect the shipped binary: 🐛 🚑️ 🔒️ ⚡️ ♻️ 🩹 🥅 🔥 🚚 ⏪️
-//	       and dependency changes ⬆️ ⬇️ ➕ ➖ 📌
-//	none   docs, tests, CI, tooling and anything not starting with a gitmoji
+// Bumps follow the "semver" field of the official gitmoji list (highest
+// wins): 💥 (or a "BREAKING CHANGE:" footer) is major, ✨ minor, fixes,
+// dependency and config changes (🐛 🚑️ 🔒️ ⚡️ 🩹 ⬆️ 🔧 ...) patch, and docs,
+// tests, CI, refactors and anything not starting with a gitmoji call for no
+// release.
 //
 // Before 1.0.0 a breaking change bumps the minor version, as is usual for
 // 0.x releases; going to 1.0.0 is a deliberate, manual decision.
 package release
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
@@ -38,52 +38,43 @@ func (b Bump) String() string {
 	return [...]string{"none", "patch", "minor", "major"}[b]
 }
 
-// gitmojis maps each gitmoji (as emoji and as :shortcode:) to its bump.
+// gitmojis.json is the official gitmoji list (https://gitmoji.dev, MIT
+// licensed), trimmed to the fields used here. Its "semver" field says which
+// version bump each gitmoji calls for.
+//
+//go:embed gitmojis.json
+var gitmojisJSON []byte
+
+// Gitmoji is one entry of the official list.
+type Gitmoji struct {
+	Emoji       string `json:"emoji"`
+	Code        string `json:"code"`
+	Description string `json:"description"`
+	Semver      string `json:"semver"` // "major", "minor", "patch" or ""
+}
+
+// Gitmojis is the official gitmoji list.
+var Gitmojis []Gitmoji
+
+// prefixes maps each gitmoji, as emoji and as :shortcode:, to its bump.
 // Emojis are stored without the U+FE0F variation selector, which commit
 // messages may or may not include.
-var gitmojis = map[string]Bump{}
+var prefixes = map[string]Bump{}
 
 func init() {
-	for _, g := range []struct {
-		emoji, code string
-		bump        Bump
-	}{
-		{"💥", ":boom:", Major},
-		{"✨", ":sparkles:", Minor},
-		{"🐛", ":bug:", Patch},
-		{"🚑", ":ambulance:", Patch},
-		{"🔒", ":lock:", Patch},
-		{"⚡", ":zap:", Patch},
-		{"♻", ":recycle:", Patch},
-		{"🩹", ":adhesive_bandage:", Patch},
-		{"🥅", ":goal_net:", Patch},
-		{"🔥", ":fire:", Patch},
-		{"🚚", ":truck:", Patch},
-		{"⏪", ":rewind:", Patch},
-		{"⬆", ":arrow_up:", Patch},
-		{"⬇", ":arrow_down:", Patch},
-		{"➕", ":heavy_plus_sign:", Patch},
-		{"➖", ":heavy_minus_sign:", Patch},
-		{"📌", ":pushpin:", Patch},
-		{"📝", ":memo:", None},
-		{"✅", ":white_check_mark:", None},
-		{"🧪", ":test_tube:", None},
-		{"👷", ":construction_worker:", None},
-		{"💚", ":green_heart:", None},
-		{"🔧", ":wrench:", None},
-		{"🔨", ":hammer:", None},
-		{"🔖", ":bookmark:", None},
-		{"🎨", ":art:", None},
-		{"🚨", ":rotating_light:", None},
-		{"💡", ":bulb:", None},
-		{"✏", ":pencil2:", None},
-		{"🙈", ":see_no_evil:", None},
-		{"🎉", ":tada:", None},
-	} {
-		gitmojis[g.emoji] = g.bump
-		gitmojis[g.code] = g.bump
+	var doc struct{ Gitmojis []Gitmoji }
+	if err := json.Unmarshal(gitmojisJSON, &doc); err != nil {
+		panic("release: bad embedded gitmojis.json: " + err.Error())
+	}
+	Gitmojis = doc.Gitmojis
+	for _, g := range Gitmojis {
+		b := map[string]Bump{"major": Major, "minor": Minor, "patch": Patch}[g.Semver]
+		prefixes[stripVS(g.Emoji)] = b
+		prefixes[g.Code] = b
 	}
 }
+
+func stripVS(s string) string { return strings.ReplaceAll(s, "\uFE0F", "") }
 
 // Commit is a commit message.
 type Commit struct {
@@ -95,10 +86,10 @@ var breaking = regexp.MustCompile(`(?m)^BREAKING[ -]CHANGE:`)
 // Classify returns the bump a commit calls for and the gitmoji it starts
 // with ("" if it does not start with a known gitmoji).
 func Classify(c Commit) (Bump, string) {
-	subject := strings.ReplaceAll(strings.TrimSpace(c.Subject), "️", "")
+	subject := stripVS(strings.TrimSpace(c.Subject))
 	var emoji string
 	bump := None
-	for g, b := range gitmojis {
+	for g, b := range prefixes {
 		if strings.HasPrefix(subject, g) && len(g) > len(emoji) {
 			emoji, bump = g, b
 		}
@@ -187,7 +178,14 @@ func CommitsSince(dir, tag string) ([]Commit, error) {
 	if tag != "" {
 		rev = tag + "..HEAD"
 	}
-	out, err := gitx.RunRaw(dir, nil, "log", "--format=%H%x00%s%x00%b%x1e", rev)
+	return Log(dir, rev)
+}
+
+// Log returns the commits in a git revision range (e.g. "base..head"),
+// newest first. Extra git log options may follow the range.
+func Log(dir, rev string, opts ...string) ([]Commit, error) {
+	args := append([]string{"log", "--format=%H%x00%s%x00%b%x1e"}, opts...)
+	out, err := gitx.RunRaw(dir, nil, append(args, rev, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +197,20 @@ func CommitsSince(dir, tag string) ([]Commit, error) {
 		}
 	}
 	return commits, nil
+}
+
+// CheckSubject reports whether a commit subject or pull request title
+// starts with a gitmoji followed by a summary.
+func CheckSubject(subject string) error {
+	_, emoji := Classify(Commit{Subject: subject})
+	if emoji == "" {
+		return fmt.Errorf("%q does not start with a gitmoji (e.g. \"✨ Add a feature\", \"🐛 Fix a bug\"; see https://gitmoji.dev)", subject)
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(stripVS(strings.TrimSpace(subject)), emoji))
+	if rest == "" {
+		return fmt.Errorf("%q has a gitmoji but no summary", subject)
+	}
+	return nil
 }
 
 // Next returns the version to release for the repository in dir, or "" if

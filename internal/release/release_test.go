@@ -21,7 +21,9 @@ func TestClassify(t *testing.T) {
 		{"🐛 Fix line endings", "", Patch, true},
 		{"🚑️ Hotfix", "", Patch, true}, // with variation selector
 		{"🚑 Hotfix", "", Patch, true},  // without
-		{"♻️ Refactor ops", "", Patch, true},
+		{"♻️ Refactor ops", "", None, true},
+		{"🔧 Tweak goreleaser", "", Patch, true},
+		{"🧑‍💻 Improve dev experience", "", None, true}, // ZWJ sequence
 		{"⬆️ Upgrade yaml", "", Patch, true},
 		{"💥 Change the manifest format", "", Major, true},
 		{"✨ New flag", "BREAKING CHANGE: old flag removed", Major, true},
@@ -35,6 +37,19 @@ func TestClassify(t *testing.T) {
 		got, emoji := Classify(Commit{Subject: c.subject, Body: c.body})
 		if got != c.want || (emoji != "") != c.gitmoji {
 			t.Errorf("Classify(%q) = %v, %q; want %v (gitmoji %v)", c.subject, got, emoji, c.want, c.gitmoji)
+		}
+	}
+}
+
+func TestEmbeddedList(t *testing.T) {
+	if len(Gitmojis) < 70 {
+		t.Fatalf("only %d gitmojis loaded", len(Gitmojis))
+	}
+	for _, g := range Gitmojis {
+		for _, subject := range []string{g.Emoji + " x", g.Code + " x", stripVS(g.Emoji) + " x"} {
+			if _, emoji := Classify(Commit{Subject: subject}); emoji == "" {
+				t.Errorf("%s (%s) not recognized in %q", g.Emoji, g.Code, subject)
+			}
 		}
 	}
 }
@@ -119,5 +134,33 @@ func TestNext(t *testing.T) {
 	}
 	if err := CheckForced(dir, "1.1.0"); err == nil {
 		t.Error("forced version without v accepted")
+	}
+}
+
+func TestCheckSubject(t *testing.T) {
+	for _, ok := range []string{"✨ Add diff", ":bug: Fix it", "🚑️ Hotfix", "✨Add (tight)"} {
+		if err := CheckSubject(ok); err != nil {
+			t.Errorf("CheckSubject(%q): %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"Add diff", "feat: add diff", "✨", "✨  ", "", "🦄 Unicorn"} {
+		if err := CheckSubject(bad); err == nil {
+			t.Errorf("CheckSubject(%q) accepted", bad)
+		}
+	}
+}
+
+func TestLogRange(t *testing.T) {
+	testgit.Isolate(t)
+	dir := testgit.Repo(t)
+	base := testgit.Git(t, dir, "rev-parse", "HEAD")
+	testgit.Git(t, dir, "checkout", "--quiet", "-b", "topic")
+	testgit.WriteFile(t, filepath.Join(dir, "a"), "a")
+	testgit.Git(t, dir, "add", ".")
+	testgit.Git(t, dir, "commit", "--quiet", "-m", "✨ One")
+	testgit.Git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "Two", "-m", "body line")
+	commits, err := Log(dir, base+"..HEAD", "--no-merges")
+	if err != nil || len(commits) != 2 || commits[0].Subject != "Two" || commits[0].Body != "body line\n" || commits[1].Subject != "✨ One" {
+		t.Fatalf("%+v %v", commits, err)
 	}
 }

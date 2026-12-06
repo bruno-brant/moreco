@@ -21,4 +21,6 @@ use the same format.
 Automatic on push to `main` (`.github/workflows/release.yml`): the version
 bump comes from the gitmojis since the last tag (`internal/release`,
 `go run ./tools/nextversion` to preview). So the gitmoji matters: ✨ releases
-a minor, 🐛 a patch, 💥 a major (minor before 1.0), 📝/✅/👷 nothing.
+a minor, 🐛 a patch, 💥 a major (minor before 1.0), 📝/✅/👷/♻️ nothing (the
+official gitmoji `semver` field, in `internal/release/gitmojis.json`). CI
+fails PRs whose title or commits lack a gitmoji (`tools/gitmojicheck`).

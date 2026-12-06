@@ -65,18 +65,23 @@ Releases are automatic. On every push to `main`, the Release workflow looks
 at the commits since the last `vX.Y.Z` tag and picks the version bump from
 their gitmojis (see `internal/release`):
 
+The bump follows the `semver` field of the official gitmoji list
+(`internal/release/gitmojis.json`):
+
 | Commits since the last release include | Bump |
 |---|---|
 | 💥, or a `BREAKING CHANGE:` line in the body | major |
 | ✨ | minor |
-| 🐛 🚑️ 🔒️ ⚡️ ♻️ 🩹 🥅 🔥 🚚 ⏪️, dependency changes ⬆️ ⬇️ ➕ ➖ 📌 | patch |
-| only 📝 ✅ 👷 💚 🔧 🎨 and other non-code changes | no release |
+| 🐛 🚑️ 🔒️ ⚡️ 🩹 🥅 ⏪️ ✏️ 🔧, dependency changes ⬆️ ⬇️ ➕ ➖ 📌, and others gitmoji marks as patch | patch |
+| only 📝 ✅ 👷 💚 ♻️ 🔥 🚚 🎨 🚨 🔨 and other changes gitmoji marks as no-release | no release |
 
 While the version is below 1.0.0, 💥 bumps the minor version. The first
 release is v0.1.0. If a release is due, the workflow tags it and GoReleaser
 publishes binaries for Linux, macOS and Windows (amd64 and arm64) with a
 changelog grouped by gitmoji. Commits that don't start with a gitmoji never
-trigger a release, so squash-merge PRs with a gitmoji title.
+trigger a release, so the Gitmoji workflow fails a pull request whose title
+or any commit doesn't start with one (`go run ./tools/gitmojicheck -title
+"..."` or `-commits BASE..HEAD` to check locally).
 
 To pick the version yourself (e.g. to go to v1.0.0), run the Release workflow
 by hand with a version. To preview locally:

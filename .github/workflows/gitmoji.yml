@@ -1,0 +1,43 @@
+name: Gitmoji
+
+# Releases are versioned from gitmojis (see CONTRIBUTING.md), so a commit or
+# PR title without one would silently never trigger a release. With
+# squash-merge, a multi-commit PR lands as its title and a single-commit PR
+# as its commit message; with merge or rebase, the commits land as they are.
+# So both are checked.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitmoji-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gitmoji:
+    name: Gitmoji
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Pull request title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: go run ./tools/gitmojicheck -title "$TITLE"
+
+      - name: Commits
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: go run ./tools/gitmojicheck -commits "$BASE..$HEAD"

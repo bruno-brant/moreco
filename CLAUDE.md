@@ -13,8 +13,9 @@ restores it into clones and worktrees. Design: `docs/design.md`.
 Use gitmoji, as described in `CONTRIBUTING.md`: `<emoji> <imperative summary>`,
 with the emoji character (e.g. `✨ Add moreco diff`), not the `:shortcode:`.
 Pick the emoji for the commit's single intention (✨ feature, 🐛 fix,
-♻️ refactor, ✅ tests, 📝 docs, 👷 CI, 🔥 removal, ...). Pull request titles
-use the same format.
+♻️ refactor, ✅ tests, 📝 docs, 👷 CI, 🔥 removal, ...). PRs are squash-merged
+with the PR title as the commit subject, so the PR title must use the same
+format and carry the gitmoji for the whole change.
 
 ## Releases
 

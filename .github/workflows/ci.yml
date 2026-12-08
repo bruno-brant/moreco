@@ -62,3 +62,58 @@ jobs:
         run: go test ${{ matrix.flags }} ./...
       - name: Build
         run: go build ./cmd/moreco
+
+  # The install scripts from the README, run the way users run them (piped
+  # into the shell) against the latest release.
+  install:
+    name: Install script (${{ matrix.os }}${{ matrix.shell && format(', {0}', matrix.shell) || '' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          - os: windows-latest
+            shell: powershell # Windows PowerShell 5.1
+          - os: windows-latest
+            shell: pwsh # PowerShell 7
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install (Linux, macOS)
+        if: runner.os != 'Windows'
+        env:
+          SHELL: /bin/bash
+          # Not the default ~/.local/bin, which some runners already have on
+          # PATH: this one isn't, so the PATH setup runs.
+          MORECO_INSTALL_DIR: ${{ github.workspace }}/../moreco-bin
+        run: |
+          sh < install.sh
+          sh < install.sh # again: upgrades in place, PATH line added once
+          if [ "$(uname)" = Darwin ]; then rc=~/.bash_profile; else rc=~/.bashrc; fi
+          test "$(grep -c 'Added by the moreco installer' "$rc")" = 1
+          # A new shell finds moreco through the startup file.
+          if [ "$(uname)" = Darwin ]; then bash -lc 'moreco version'; else bash -ic 'moreco version'; fi
+      # A step's shell can't come from an expression, hence one step per shell.
+      - name: Install (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Get-Content -Raw install.ps1 | Invoke-Expression # again: upgrades in place
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\moreco'
+          $user = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          $n = @($user -split ';' | Where-Object { $_ -eq $dir }).Count
+          if ($n -ne 1) { throw "expected $dir once in the user PATH, found it $n times: $user" }
+          moreco version
+      - name: Install (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Get-Content -Raw install.ps1 | Invoke-Expression # again: upgrades in place
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\moreco'
+          $user = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          $n = @($user -split ';' | Where-Object { $_ -eq $dir }).Count
+          if ($n -ne 1) { throw "expected $dir once in the user PATH, found it $n times: $user" }
+          moreco version

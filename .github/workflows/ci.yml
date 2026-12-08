@@ -94,9 +94,21 @@ jobs:
           test "$(grep -c 'Added by the moreco installer' "$rc")" = 1
           # A new shell finds moreco through the startup file.
           if [ "$(uname)" = Darwin ]; then bash -lc 'moreco version'; else bash -ic 'moreco version'; fi
-      - name: Install (Windows)
-        if: runner.os == 'Windows'
-        shell: ${{ matrix.shell }}
+      # A step's shell can't come from an expression, hence one step per shell.
+      - name: Install (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Get-Content -Raw install.ps1 | Invoke-Expression # again: upgrades in place
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\moreco'
+          $user = (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+          $n = @($user -split ';' | Where-Object { $_ -eq $dir }).Count
+          if ($n -ne 1) { throw "expected $dir once in the user PATH, found it $n times: $user" }
+          moreco version
+      - name: Install (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
         run: |
           Get-Content -Raw install.ps1 | Invoke-Expression
           Get-Content -Raw install.ps1 | Invoke-Expression # again: upgrades in place

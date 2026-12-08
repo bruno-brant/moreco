@@ -1,0 +1,42 @@
+name: Gitmoji
+
+# Releases are versioned from gitmojis (see CONTRIBUTING.md). PRs are
+# squash-merged with the PR title as the commit subject, so the title must
+# start with a gitmoji or the change would never trigger a release. Commits
+# are checked too, to keep the convention in the history of the PR itself.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitmoji-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gitmoji:
+    name: Gitmoji
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Pull request title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: go run ./tools/gitmojicheck -title "$TITLE"
+
+      - name: Commits
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: go run ./tools/gitmojicheck -commits "$BASE..$HEAD"

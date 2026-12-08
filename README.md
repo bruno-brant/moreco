@@ -8,11 +8,49 @@ survive; pulling merges with local edits like git does.
 Status: early but usable: `init`, `link`, `pull`, `push`, `status`,
 `diff`, `resolve`, `hook install`. See [docs/design.md](docs/design.md).
 
-Install a binary from the [releases](https://github.com/bruno-brant/moreco/releases),
-or with Go:
+## Install
+
+**Linux and macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bruno-brant/moreco/main/install.sh | sh
+```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/bruno-brant/moreco/main/install.ps1 | iex
+```
+
+The scripts download the latest [release](https://github.com/bruno-brant/moreco/releases)
+for your OS and CPU, verify its checksum, and put `moreco` on your PATH:
+
+- Linux and macOS: in `~/.local/bin`, adding it to your shell's startup file
+  (`.bashrc`, `.bash_profile` on macOS, `.zshrc`, fish's `conf.d`, or
+  `.profile`) if it isn't on PATH yet.
+- Windows: in `%LOCALAPPDATA%\Programs\moreco`, added to your user PATH.
+
+Open a new terminal afterwards. Run the same command again to upgrade. To
+change what they do, set these first:
+
+| Variable | Effect |
+|---|---|
+| `MORECO_VERSION` | install this version (e.g. `v0.1.0`) instead of the latest |
+| `MORECO_INSTALL_DIR` | install here instead |
+| `MORECO_NO_MODIFY_PATH=1` | leave PATH and startup files alone |
+
+For example, `curl -fsSL …/install.sh | MORECO_VERSION=v0.1.0 sh`, or
+`$env:MORECO_VERSION = 'v0.1.0'` before the PowerShell line.
+
+Or download an archive from the releases yourself, or build with Go:
 
 ```bash
 go install github.com/bruno-brant/moreco/cmd/moreco@latest
+```
+
+## Quick start
+
+```bash
 moreco init git@github.com:you/my-configs.git   # an empty private repo
 cd ~/src/my-monorepo && moreco link
 moreco push          # save .vscode files to the store

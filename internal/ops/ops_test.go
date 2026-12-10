@@ -386,8 +386,14 @@ func TestNestedWorktreeNotScanned(t *testing.T) {
 	testgit.Git(t, e.main, "worktree", "add", "--quiet", "-b", "nested", nested)
 	write(t, nested, launch, "{}\n")
 	write(t, e.main, "node_modules/pkg/.vscode/launch.json", "{}\n")
-	if r := e.mustPush(e.main); len(r.Actions) != 0 {
-		t.Fatalf("picked up files from nested checkout or node_modules: %s", kinds(r))
+	write(t, e.main, "apps/api/vendor/github.com/x/y/.vscode/launch.json", "{}\n")
+	// Cargo's target directory, recognized by its CACHEDIR.TAG.
+	write(t, e.main, "apps/cli/target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n# cargo\n")
+	write(t, e.main, "apps/cli/target/debug/build/x/.vscode/launch.json", "{}\n")
+	// A directory named target without the tag is the project's own.
+	write(t, e.main, "apps/target/.vscode/launch.json", "{}\n")
+	if got := kinds(e.mustPush(e.main)); got != "added:apps/target/.vscode/launch.json" {
+		t.Fatalf("want only the project's own file, got: %s", got)
 	}
 }
 

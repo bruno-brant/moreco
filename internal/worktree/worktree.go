@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,14 +21,53 @@ type Worktree struct {
 	Root string
 }
 
-// skipDirs are never searched for managed files: they are large and never
-// hold editor configuration worth syncing.
+// skipDirs are never searched for managed files. They hold other people's
+// code (dependencies, which may ship their own .vscode folders), build
+// output or tool caches: often large, and never editor configuration of the
+// project's own. Only names that tools pick are listed, not ones a project
+// might give its own code, like "build" or "deps".
 var skipDirs = map[string]bool{
-	".git": true, "node_modules": true, ".venv": true, ".direnv": true, ".terraform": true,
+	".git": true,
+	// JavaScript and TypeScript
+	"node_modules": true, "bower_components": true, "jspm_packages": true,
+	".yarn": true, ".pnpm-store": true, ".next": true, ".nuxt": true,
+	".svelte-kit": true, ".turbo": true, ".parcel-cache": true, ".angular": true,
+	// Python
+	".venv": true, "venv": true, "__pycache__": true, "__pypackages__": true,
+	".tox": true, ".nox": true, ".mypy_cache": true, ".pytest_cache": true,
+	".ruff_cache": true,
+	// Go, PHP (Composer) and Ruby vendored dependencies
+	"vendor": true, ".bundle": true,
+	// JVM
+	".gradle": true, ".m2": true,
+	// Apple platforms
+	"Pods": true, "Carthage": true, "DerivedData": true,
+	// Dart and Flutter, Elixir, Haskell, Elm
+	".dart_tool": true, ".pub-cache": true, "_build": true,
+	".stack-work": true, "dist-newstyle": true, "elm-stuff": true,
+	// Infrastructure and environments
+	".terraform": true, ".terragrunt-cache": true, ".direnv": true,
+	".cache": true,
+}
+
+// isCacheDir reports whether dir is tagged as a cache by the Cache Directory
+// Tagging convention, as Cargo does for Rust's target directory: a
+// CACHEDIR.TAG file starting with this signature.
+func isCacheDir(dir string) bool {
+	f, err := os.Open(filepath.Join(dir, "CACHEDIR.TAG"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	const signature = "Signature: 8a477f597d28d172789f06886806bc55"
+	buf := make([]byte, len(signature))
+	_, err = io.ReadFull(f, buf)
+	return err == nil && string(buf) == signature
 }
 
 // Find returns the slash-separated paths, relative to the root, of files for
-// which match returns true. It does not descend into skipDirs, symlinked
+// which match returns true. It does not descend into skipDirs, cache
+// directories (tagged with CACHEDIR.TAG, like Rust's target), symlinked
 // directories, or nested git repositories and worktrees (directories with
 // their own .git), which are separate checkouts.
 func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
@@ -43,7 +83,7 @@ func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			if skipDirs[d.Name()] || isCacheDir(p) {
 				return filepath.SkipDir
 			}
 			if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {

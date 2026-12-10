@@ -85,9 +85,14 @@ file stays tiny.
 
 **Which files are managed** — files under the worktree matching the
 project's globs, except: files the project's own git tracks (already shared;
-moreco reports them as skipped), and anything under `.git`, `node_modules`,
-`.venv`, `.direnv`, `.terraform` or a nested checkout (a directory with its
-own `.git`, e.g. worktrees kept inside the main checkout).
+moreco reports them as skipped), and anything under `.git`, a nested checkout
+(a directory with its own `.git`, e.g. worktrees kept inside the main
+checkout), a directory tagged with `CACHEDIR.TAG` (Rust's `target`), or a
+folder that tools name for dependencies, build output or caches:
+`node_modules`, `vendor`, `.venv`/`venv`, `__pycache__`, `.gradle`, `Pods`,
+`.dart_tool`, `_build`, `.terraform` and others (`skipDirs` in
+`internal/worktree`). Generic names a project might use for its own code,
+like `build` or `deps`, are not skipped.
 
 ## Commands (v1)
 

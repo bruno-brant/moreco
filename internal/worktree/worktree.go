@@ -27,9 +27,9 @@ var skipDirs = map[string]bool{
 }
 
 // Find returns the slash-separated paths, relative to the root, of files for
-// which match returns true. It does not descend into skipDirs, symlinked
-// directories, or nested git repositories and worktrees (directories with
-// their own .git), which are separate checkouts.
+// which match returns true. It does not descend into skipDirs, Go module
+// caches, symlinked directories, or nested git repositories and worktrees
+// (directories with their own .git), which are separate checkouts.
 func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
 	var found []string
 	err := filepath.WalkDir(w.Root, func(p string, d fs.DirEntry, err error) error {
@@ -43,7 +43,7 @@ func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			if skipDirs[d.Name()] || (d.Name() == "mod" && isGoModuleCache(p)) {
 				return filepath.SkipDir
 			}
 			if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
@@ -65,6 +65,16 @@ func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
 	})
 	sort.Strings(found)
 	return found, err
+}
+
+// isGoModuleCache reports whether dir, a directory named "mod", is a Go module
+// cache: GOPATH/pkg/mod, which lies inside the worktree when GOPATH is the
+// worktree itself (a GOPATH-style monorepo). It holds downloaded dependencies,
+// and some of them ship their own .vscode files, which are not this project's
+// configuration. Go always creates cache/download in it.
+func isGoModuleCache(dir string) bool {
+	fi, err := os.Stat(filepath.Join(dir, "cache", "download"))
+	return err == nil && fi.IsDir()
 }
 
 // Tracked returns the subset of rels that the project's own git tracks.

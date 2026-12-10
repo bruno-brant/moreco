@@ -48,6 +48,9 @@ Or download an archive from the releases yourself, or build with Go:
 go install github.com/bruno-brant/moreco/cmd/moreco@latest
 ```
 
+Shell completion: `moreco completion bash|zsh|fish|powershell --help` says
+how to install it.
+
 ## Quick start
 
 ```bash
@@ -66,6 +69,24 @@ and expanded on pull. Like git, `push` refuses when the store has changes you
 haven't pulled, and `pull` merges them into your local edits; conflicts get
 git-style markers, then `moreco resolve`. `moreco diff` shows your local
 edits since the last sync; `moreco diff --store` shows what a pull would bring.
+
+By default moreco syncs `.vscode/launch.json` and `.vscode/tasks.json` in
+every folder of the repository. `moreco config --edit` changes that, for
+every clone and worktree of the project. It takes `include` and `exclude`
+patterns:
+
+```yaml
+include:
+  - "**/.vscode/*.json"
+  - "**/.idea/runConfigurations/*.xml"
+exclude:
+  - legacy                        # a folder: everything in it
+  - "**/.vscode/settings.json"
+```
+
+Folders of dependencies, build output and caches (`node_modules`, `vendor`,
+`.venv`, Rust's `target`, ...) are skipped unless a pattern names them, as
+`tools/vendor/.vscode/launch.json` does.
 
 Development: see [CONTRIBUTING.md](CONTRIBUTING.md). Commits use
 [gitmoji](https://gitmoji.dev).

@@ -22,12 +22,16 @@ die() { say "error: $*"; exit 1; }
 # Wrap everything in a function so that a download cut short by the pipe
 # into sh can't run half a script.
 main() {
+	# final_url prints where a URL redirects to, following every redirect.
 	if command -v curl >/dev/null 2>&1; then
 		fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
-		fetch_stdout() { curl -fsSL --retry 3 "$1"; }
+		final_url() { curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$1"; }
 	elif command -v wget >/dev/null 2>&1; then
 		fetch() { wget -q -O "$2" "$1"; }
-		fetch_stdout() { wget -q -O - "$1"; }
+		final_url() {
+			wget -q -S -O /dev/null "$1" 2>&1 |
+				sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*$/\1/p' | tr -d '\r' | tail -n 1
+		}
 	else
 		die "need curl or wget"
 	fi
@@ -51,9 +55,14 @@ main() {
 
 	version="${MORECO_VERSION:-}"
 	if [ -z "$version" ]; then
-		version="$(fetch_stdout "https://api.github.com/repos/$repo/releases/latest" |
-			sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
-		[ -n "$version" ] || die "couldn't find the latest release of $repo"
+		# github.com/OWNER/REPO/releases/latest redirects to .../releases/tag/vX.Y.Z.
+		# (GitHub's API would say too, but it allows only 60 requests an hour
+		# per IP address without a token, which offices and CI runners share.)
+		latest="$(final_url "https://github.com/$repo/releases/latest" || true)"
+		case "$latest" in
+		*/releases/tag/*) version="${latest##*/}" ;;
+		*) die "couldn't find the latest release of $repo" ;;
+		esac
 	fi
 	case "$version" in v*) ;; *) version="v$version" ;; esac
 

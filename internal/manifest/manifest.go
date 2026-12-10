@@ -22,8 +22,8 @@ const FileName = "moreco.yaml"
 // CurrentVersion is the manifest format version written by this build.
 const CurrentVersion = 1
 
-// DefaultFiles are the globs a newly linked project manages.
-var DefaultFiles = []string{
+// DefaultInclude are the globs a newly linked project manages.
+var DefaultInclude = []string{
 	"**/.vscode/launch.json",
 	"**/.vscode/tasks.json",
 }
@@ -44,9 +44,15 @@ type Repo struct {
 	// whose remotes are not listed and to catch a remote URL reused for an
 	// unrelated repository.
 	RootCommit string `yaml:"rootCommit,omitempty"`
-	// Files are glob patterns, relative to the project root, of the files
+	// Include are glob patterns, relative to the project root, of the files
 	// moreco manages. "**" matches any number of directories.
-	Files []string `yaml:"files"`
+	Include []string `yaml:"include"`
+	// Exclude are glob patterns of files, or directories, moreco leaves
+	// alone even when Include matches them.
+	Exclude []string `yaml:"exclude,omitempty"`
+	// LegacyFiles is the name Include had in moreco v0.1 ("files"). Parse
+	// moves it into Include, so it is never written back.
+	LegacyFiles []string `yaml:"files,omitempty"`
 }
 
 // New returns an empty manifest.
@@ -73,6 +79,13 @@ func Parse(data []byte) (*Manifest, error) {
 	}
 	if m.Repos == nil {
 		m.Repos = []Repo{}
+	}
+	for i := range m.Repos {
+		r := &m.Repos[i]
+		if len(r.Include) == 0 {
+			r.Include = r.LegacyFiles
+		}
+		r.LegacyFiles = nil
 	}
 	if err := m.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
@@ -153,13 +166,26 @@ func (m *Manifest) Validate() error {
 			}
 			remotes[rem] = r.Folder
 		}
-		if len(r.Files) == 0 {
-			return fmt.Errorf("folder %q: no files to manage", r.Folder)
+		if err := r.ValidatePatterns(); err != nil {
+			return fmt.Errorf("folder %q: %w", r.Folder, err)
 		}
-		for _, p := range r.Files {
-			if err := ValidatePattern(p); err != nil {
-				return fmt.Errorf("folder %q: %w", r.Folder, err)
-			}
+	}
+	return nil
+}
+
+// ValidatePatterns checks the include and exclude patterns.
+func (r *Repo) ValidatePatterns() error {
+	if len(r.Include) == 0 {
+		return errors.New("include is empty: no files to manage")
+	}
+	for _, p := range r.Include {
+		if err := ValidatePattern(p); err != nil {
+			return fmt.Errorf("include: %w", err)
+		}
+	}
+	for _, p := range r.Exclude {
+		if err := ValidatePattern(p); err != nil {
+			return fmt.Errorf("exclude: %w", err)
 		}
 	}
 	return nil
@@ -229,7 +255,7 @@ func (m *Manifest) Find(id repoid.Identity) (*Repo, MatchKind, error) {
 
 // Link registers a checkout under folder. If the folder exists, the
 // checkout's remotes are added to it (several remotes may share a folder);
-// otherwise a new entry managing DefaultFiles is created. It returns the
+// otherwise a new entry managing DefaultInclude is created. It returns the
 // entry and whether the manifest changed.
 func (m *Manifest) Link(folder string, id repoid.Identity) (*Repo, bool, error) {
 	if err := ValidateFolder(folder); err != nil {
@@ -251,7 +277,7 @@ func (m *Manifest) Link(folder string, id repoid.Identity) (*Repo, bool, error) 
 	}
 	changed := false
 	if r == nil {
-		m.Repos = append(m.Repos, Repo{Folder: folder, Files: append([]string(nil), DefaultFiles...)})
+		m.Repos = append(m.Repos, Repo{Folder: folder, Include: append([]string(nil), DefaultInclude...)})
 		r = &m.Repos[len(m.Repos)-1]
 		changed = true
 	}
@@ -292,12 +318,54 @@ func SuggestFolder(id repoid.Identity) string {
 	return name
 }
 
-// Matches reports whether rel (a slash-separated path relative to the project
-// root) is managed by this entry.
-func (r *Repo) Matches(rel string) bool {
-	for _, p := range r.Files {
-		if MatchGlob(p, rel) {
+// Selects reports whether the project manages the file at rel, a
+// slash-separated path relative to the project root: an include pattern
+// matches it and no exclude pattern matches it or a directory above it.
+//
+// guarded[i] is true when the i-th directory of rel is one moreco normally
+// skips (dependencies, build output, caches). An include pattern selects a
+// file inside such a directory only by spelling the directory's name at its
+// position: "tools/vendor/x/*.json" reaches into tools/vendor, while
+// "**/.vscode/*.json" does not. guarded may be nil.
+func (r *Repo) Selects(rel string, guarded []bool) bool {
+	if r.Excludes(rel) {
+		return false
+	}
+	name := strings.Split(rel, "/")
+	for _, p := range r.Include {
+		if matchGuarded(strings.Split(p, "/"), name, guarded) {
 			return true
+		}
+	}
+	return false
+}
+
+// Excludes reports whether an exclude pattern matches rel (a file or a
+// directory) or a directory above it, so "legacy" and "legacy/**" both
+// exclude everything under legacy.
+func (r *Repo) Excludes(rel string) bool {
+	name := strings.Split(rel, "/")
+	for _, p := range r.Exclude {
+		pat := strings.Split(p, "/")
+		for n := 1; n <= len(name); n++ {
+			if matchSegs(pat, name[:n]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Names reports whether an include pattern spells dir as the name of one of
+// its directories, which is what lets moreco search a directory it normally
+// skips.
+func (r *Repo) Names(dir string) bool {
+	for _, p := range r.Include {
+		segs := strings.Split(p, "/")
+		for _, seg := range segs[:len(segs)-1] {
+			if seg == dir {
+				return true
+			}
 		}
 	}
 	return false
@@ -308,6 +376,41 @@ func (r *Repo) Matches(rel string) bool {
 // path.Match.
 func MatchGlob(pattern, name string) bool {
 	return matchSegs(strings.Split(pattern, "/"), strings.Split(name, "/"))
+}
+
+// matchGuarded is matchSegs where a name segment marked in guarded can only
+// be matched by the identical, literal pattern segment.
+func matchGuarded(pat, name []string, guarded []bool) bool {
+	isGuarded := func(i int) bool { return i < len(guarded) && guarded[i] }
+	var match func(pi, ni int) bool
+	match = func(pi, ni int) bool {
+		for pi < len(pat) {
+			if pat[pi] == "**" {
+				// "**" may consume segments up to the next guarded one.
+				for j := ni; ; j++ {
+					if match(pi+1, j) {
+						return true
+					}
+					if j == len(name) || isGuarded(j) {
+						return false
+					}
+				}
+			}
+			if ni == len(name) {
+				return false
+			}
+			if isGuarded(ni) {
+				if pat[pi] != name[ni] {
+					return false
+				}
+			} else if ok, _ := path.Match(pat[pi], name[ni]); !ok {
+				return false
+			}
+			pi, ni = pi+1, ni+1
+		}
+		return ni == len(name)
+	}
+	return match(0, 0)
 }
 
 func matchSegs(pat, name []string) bool {

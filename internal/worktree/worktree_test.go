@@ -4,9 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
+	"github.com/bruno-brant/moreco/internal/manifest"
 	"github.com/bruno-brant/moreco/internal/testgit"
 )
 
@@ -31,7 +31,7 @@ func TestFindSkipsGoModuleCache(t *testing.T) {
 	}
 
 	w := &Worktree{Root: root}
-	got, err := w.Find(func(rel string) bool { return strings.HasSuffix(rel, ".vscode/launch.json") })
+	got, err := w.Find(&manifest.Repo{Include: []string{"**/.vscode/launch.json"}})
 	if err != nil {
 		t.Fatal(err)
 	}

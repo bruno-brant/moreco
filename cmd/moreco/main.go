@@ -208,7 +208,10 @@ func runPush(out io.Writer, msg string) error {
 	return nil
 }
 
-func runStatus(out io.Writer) error {
+// runStatus prints how this worktree, its last sync and the store differ.
+// Files moreco leaves alone (tracked by the project's git, or links) are
+// only counted, unless all is set.
+func runStatus(out io.Writer, all bool) error {
 	x, err := session(false)
 	if err != nil {
 		return err
@@ -226,12 +229,24 @@ func runStatus(out io.Writer) error {
 	if st.Behind {
 		fmt.Fprintln(out, "the store has changes for this project: run `moreco pull`")
 	}
-	if len(st.Files) == 0 {
-		fmt.Fprintln(out, "no changes")
-		return nil
-	}
-	fmt.Fprintln(out, "(first column: this worktree, second: the store; relative to the last sync)")
+
+	var shown []ops.FileStatus
+	ignored := 0
 	for _, f := range st.Files {
+		if (f.Tracked || f.Link) && !f.Conflict {
+			ignored++
+			if !all {
+				continue
+			}
+		}
+		shown = append(shown, f)
+	}
+	if len(shown) == 0 {
+		fmt.Fprintln(out, "no changes")
+	} else {
+		fmt.Fprintln(out, "(first column: this worktree, second: the store; relative to the last sync)")
+	}
+	for _, f := range shown {
 		code := string([]byte{byte(f.Local), byte(f.Store)})
 		note := ""
 		switch {
@@ -243,6 +258,13 @@ func runStatus(out io.Writer) error {
 			code, note = "--", "  (a symlink; moreco only manages real files; ignored)"
 		}
 		fmt.Fprintf(out, "  %s %s%s\n", code, f.Path, note)
+	}
+	if ignored > 0 && !all {
+		files := "files"
+		if ignored == 1 {
+			files = "file"
+		}
+		fmt.Fprintf(out, "%d matching %s ignored: tracked by the project's git, or symlinks (`moreco status --all` lists them)\n", ignored, files)
 	}
 	return nil
 }

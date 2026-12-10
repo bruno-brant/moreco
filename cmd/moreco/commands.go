@@ -121,18 +121,7 @@ then run "moreco resolve" and "moreco push".`,
 			},
 		},
 		pushCmd(),
-		&cobra.Command{
-			Use:   "status",
-			Short: "Compare this worktree, its last sync and the store",
-			Long: `Lists each changed file with two columns, like "git status --short": the
-first for this worktree, the second for the store, both relative to the
-last sync. M is modified, A added and D deleted. UU marks a conflict, and
--- a file the project's own git tracks, which moreco leaves alone.`,
-			Args: noArgs,
-			RunE: func(cmd *cobra.Command, _ []string) error {
-				return runStatus(cmd.OutOrStdout())
-			},
-		},
+		statusCmd(),
 		diffCmd(),
 		&cobra.Command{
 			Use:   "resolve [FILE...]",
@@ -155,6 +144,27 @@ markers are refused.`,
 		},
 	)
 	return root
+}
+
+func statusCmd() *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Compare this worktree, its last sync and the store",
+		Long: `Lists each changed file with two columns, like "git status --short": the
+first for this worktree, the second for the store, both relative to the
+last sync. M is modified, A added and D deleted; UU marks a conflict.
+
+Files that match the include patterns but that moreco leaves alone, because
+the project's own git tracks them or they are symlinks, are only counted;
+--all lists them too, marked --.`,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runStatus(cmd.OutOrStdout(), all)
+		},
+	}
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "also list the files moreco ignores")
+	return cmd
 }
 
 func linkCmd() *cobra.Command {

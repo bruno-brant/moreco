@@ -138,22 +138,14 @@ func loadProject() (s *store.Store, m *manifest.Manifest, r *manifest.Repo, unlo
 	return s, m, r, unlock, nil
 }
 
-func cmdConfig(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	edit := fs.Bool("edit", false, "open the settings in your editor, and save them to the store when you close it")
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
-	if err := noArgs(c, fs); err != nil {
-		return err
-	}
+func runConfig(out io.Writer, edit bool) error {
 
 	_, _, r, unlock, err := loadProject()
 	if err != nil {
 		return err
 	}
 	unlock() // don't hold the store while an editor is open
-	if !*edit {
+	if !edit {
 		_, err := out.Write(renderSettings(r, false))
 		return err
 	}

@@ -123,6 +123,7 @@ next `push`.
 | `moreco diff [--store] [PATH...]` | Unified diff of local edits since the last sync (what `push` sends), or with `--store` of the store's changes (what `pull` brings). Paths shown as in this worktree; output applies with `git apply`. |
 | `moreco resolve <file>` | Mark a conflicted file resolved. |
 | `moreco hook install` | Install a `post-checkout` hook that pulls into new worktrees. |
+| `moreco completion <shell>` | Print a completion script for bash, zsh, fish or PowerShell. |
 
 ### push — like `git push`
 

@@ -118,8 +118,8 @@ next `push`.
 | `moreco init <remote>` | Clone the store locally. |
 | `moreco link [--name]` | Register the current repo in the manifest. |
 | `moreco config [--edit]` | Show, or edit in the user's editor, the project's `include` and `exclude` globs. |
-| `moreco pull` | Fetch the store and bring managed files up to date, merging with local edits. |
-| `moreco push` | Copy managed files into the store, commit, push. |
+| `moreco pull [-a]` | Fetch the store and bring managed files up to date, merging with local edits. Ignored files are counted; `--all` lists them. |
+| `moreco push [-a] [-m MSG]` | Copy managed files into the store, commit, push. Ignored files are counted; `--all` lists them. |
 | `moreco status [-a]` | Per file: changed locally and/or in the store since the last sync. Files moreco leaves alone (tracked by the project's git, symlinks) are only counted; `--all` lists them. |
 | `moreco diff [--store] [PATH...]` | Unified diff of local edits since the last sync (what `push` sends), or with `--store` of the store's changes (what `pull` brings). Paths shown as in this worktree; output applies with `git apply`. |
 | `moreco resolve <file>` | Mark a conflicted file resolved. |

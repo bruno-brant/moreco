@@ -159,22 +159,46 @@ func session(offline bool) (*ops.Session, error) {
 	return ops.Open(".", s, ops.Options{Offline: offline})
 }
 
-func printReport(out io.Writer, r *ops.Report, verb string) {
-	if len(r.Actions) == 0 {
-		fmt.Fprintf(out, "%s: already up to date\n", r.Folder)
-		return
-	}
+// printReport prints what pull or push did. Files left alone (tracked by
+// the project's git, or links) are only counted, unless all is set.
+func printReport(out io.Writer, r *ops.Report, verb string, all bool) {
+	skipped := 0
 	for _, a := range r.Actions {
-		line := fmt.Sprintf("  %-9s %s", a.Kind, a.Path)
-		if a.Note != "" {
-			line += "  (" + a.Note + ")"
+		if a.Kind == ops.Skipped {
+			skipped++
 		}
-		fmt.Fprintln(out, line)
 	}
-	fmt.Fprintf(out, "%s %s at store commit %.12s\n", verb, r.Folder, r.StoreCommit)
+	if len(r.Actions)-skipped == 0 && !(all && skipped > 0) {
+		fmt.Fprintf(out, "%s: already up to date\n", r.Folder)
+	} else {
+		for _, a := range r.Actions {
+			if a.Kind == ops.Skipped && !all {
+				continue
+			}
+			line := fmt.Sprintf("  %-9s %s", a.Kind, a.Path)
+			if a.Note != "" {
+				line += "  (" + a.Note + ")"
+			}
+			fmt.Fprintln(out, line)
+		}
+		fmt.Fprintf(out, "%s %s at store commit %.12s\n", verb, r.Folder, r.StoreCommit)
+	}
+	if skipped > 0 && !all {
+		fmt.Fprintln(out, ignoredLine(skipped, strings.TrimSuffix(verb, "ed")))
+	}
 }
 
-func runPull(out io.Writer) error {
+// ignoredLine tells how many matching files moreco ignored, and how to list
+// them with the given command.
+func ignoredLine(n int, command string) string {
+	files := "files"
+	if n == 1 {
+		files = "file"
+	}
+	return fmt.Sprintf("%d matching %s ignored: tracked by the project's git, or symlinks (`moreco %s --all` lists them)", n, files, command)
+}
+
+func runPull(out io.Writer, all bool) error {
 	x, err := session(false)
 	if err != nil {
 		return err
@@ -184,14 +208,14 @@ func runPull(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	printReport(out, r, "pulled")
+	printReport(out, r, "pulled", all)
 	if c := r.Conflicts(); len(c) > 0 {
 		return fmt.Errorf("%d file(s) in conflict: fix them, then run `moreco resolve` and `moreco push`", len(c))
 	}
 	return nil
 }
 
-func runPush(out io.Writer, msg string) error {
+func runPush(out io.Writer, msg string, all bool) error {
 	x, err := session(false)
 	if err != nil {
 		return err
@@ -204,7 +228,7 @@ func runPush(out io.Writer, msg string) error {
 	if err != nil {
 		return err
 	}
-	printReport(out, r, "pushed")
+	printReport(out, r, "pushed", all)
 	return nil
 }
 
@@ -260,11 +284,7 @@ func runStatus(out io.Writer, all bool) error {
 		fmt.Fprintf(out, "  %s %s%s\n", code, f.Path, note)
 	}
 	if ignored > 0 && !all {
-		files := "files"
-		if ignored == 1 {
-			files = "file"
-		}
-		fmt.Fprintf(out, "%d matching %s ignored: tracked by the project's git, or symlinks (`moreco status --all` lists them)\n", ignored, files)
+		fmt.Fprintln(out, ignoredLine(ignored, "status"))
 	}
 	return nil
 }

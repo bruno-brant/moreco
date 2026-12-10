@@ -298,7 +298,9 @@ func TestCompletion(t *testing.T) {
 	}
 }
 
-func TestStatusHidesIgnoredFiles(t *testing.T) {
+// TestIgnoredFilesAreCounted checks that status and push only count the
+// files moreco leaves alone, unless --all asks to list them.
+func TestIgnoredFilesAreCounted(t *testing.T) {
 	testgit.Isolate(t)
 	t.Setenv("MORECO_STORE", filepath.Join(testgit.TempDir(t), "store"))
 	c := cli{t, buildBinary(t)}
@@ -331,5 +333,19 @@ func TestStatusHidesIgnoredFiles(t *testing.T) {
 			!strings.Contains(out, "  A  .vscode/launch.json\n") || strings.Contains(out, "matching file ignored") {
 			t.Fatalf("status %s:\n%s", flag, out)
 		}
+	}
+	out = c.moreco(main, "push")
+	if !strings.Contains(out, "  added     .vscode/launch.json\n") ||
+		!strings.Contains(out, "1 matching file ignored: tracked by the project's git, or symlinks (`moreco push --all` lists them)\n") ||
+		strings.Contains(out, "tasks.json") {
+		t.Fatalf("push:\n%s", out)
+	}
+	out = c.moreco(main, "push")
+	if !strings.Contains(out, "mono: already up to date\n") || !strings.Contains(out, "1 matching file ignored") {
+		t.Fatalf("push with nothing to push:\n%s", out)
+	}
+	out = c.moreco(main, "push", "-a")
+	if !strings.Contains(out, "  skipped   .vscode/tasks.json  (tracked by the project's git)\n") || strings.Contains(out, "matching file ignored") {
+		t.Fatalf("push -a:\n%s", out)
 	}
 }

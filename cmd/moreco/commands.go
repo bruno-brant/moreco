@@ -108,18 +108,7 @@ moreco.yaml if it's missing. Run it once on each machine.`,
 			},
 		},
 		configCmd(),
-		&cobra.Command{
-			Use:   "pull",
-			Short: "Bring this worktree's files up to date from the store",
-			Long: `Files you haven't edited since the last sync are replaced by the store's
-versions; your edits are merged with the store's changes, like git does.
-When both changed the same lines, the file gets conflict markers: fix it,
-then run "moreco resolve" and "moreco push".`,
-			Args: noArgs,
-			RunE: func(cmd *cobra.Command, _ []string) error {
-				return runPull(cmd.OutOrStdout())
-			},
-		},
+		pullCmd(),
 		pushCmd(),
 		statusCmd(),
 		diffCmd(),
@@ -207,23 +196,50 @@ The settings are shared by every clone and worktree of the project.`,
 	return cmd
 }
 
+func pullCmd() *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:   "pull",
+		Short: "Bring this worktree's files up to date from the store",
+		Long: `Files you haven't edited since the last sync are replaced by the store's
+versions; your edits are merged with the store's changes, like git does.
+When both changed the same lines, the file gets conflict markers: fix it,
+then run "moreco resolve" and "moreco push".` + ignoredHelp,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runPull(cmd.OutOrStdout(), all)
+		},
+	}
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "also list the files moreco ignores")
+	return cmd
+}
+
 func pushCmd() *cobra.Command {
 	var msg string
+	var all bool
 	cmd := &cobra.Command{
 		Use:   "push",
 		Short: "Save this worktree's files to the store",
 		Long: `Like git, push refuses when the store has changes you haven't pulled, and
 while files are in conflict. Files you deleted are deleted from the store.
 Absolute paths into the repository are saved as {{moreco:root}}, so they
-point at the right worktree when pulled.`,
+point at the right worktree when pulled.` + ignoredHelp,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runPush(cmd.OutOrStdout(), msg)
+			return runPush(cmd.OutOrStdout(), msg, all)
 		},
 	}
 	cmd.Flags().StringVarP(&msg, "message", "m", "", "the store commit's `message` (default: one naming the files)")
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "also list the files moreco ignores")
 	return cmd
 }
+
+// ignoredHelp ends the help of the commands that only count ignored files.
+const ignoredHelp = `
+
+Files that match the include patterns but that moreco leaves alone, because
+the project's own git tracks them or they are symlinks, are only counted;
+--all lists them too.`
 
 func diffCmd() *cobra.Command {
 	var o diffOptions

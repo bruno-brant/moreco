@@ -239,6 +239,8 @@ func runStatus(out io.Writer) error {
 			code, note = "UU", "  (conflict)"
 		case f.Tracked:
 			code, note = "--", "  (tracked by the project's git; ignored)"
+		case f.Link:
+			code, note = "--", "  (a symlink; moreco only manages real files; ignored)"
 		}
 		fmt.Fprintf(out, "  %s %s%s\n", code, f.Path, note)
 	}

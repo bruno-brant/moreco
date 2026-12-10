@@ -160,6 +160,13 @@ is not valid JSONC while the markers are in it, exactly as with git.
 Files moreco created and you never edited are deleted when they disappear
 from the store; edited ones are reported instead.
 
+Managed paths that are links -- a symlinked file, or a file in a linked folder
+such as a `.vscode` symlinked to a shared folder (junctions too, on Windows)
+-- are left alone, and `push`, `pull` and `status` report them as skipped.
+Writing through the link would change the shared file for every worktree that
+links to it, which is the problem moreco replaces; and `push` keeps the
+store's copy rather than treating the link as a deletion.
+
 ### hook
 
 `moreco hook install` adds a marked block to the repository's

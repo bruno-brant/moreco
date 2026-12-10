@@ -69,8 +69,9 @@ func isCacheDir(dir string) bool {
 type Selector interface {
 	// Excludes reports whether to leave out the file or directory at rel.
 	Excludes(rel string) bool
-	// Names reports whether to search a directory moreco normally skips,
-	// one of skipDirs or a tagged cache directory, called dir.
+	// Names reports whether to search a directory moreco normally skips
+	// (one of skipDirs, a tagged cache directory or a Go module cache),
+	// called dir.
 	Names(dir string) bool
 	// Selects reports whether the file at rel is wanted. guarded[i] is true
 	// when the i-th directory of rel is one moreco normally skips.
@@ -81,8 +82,8 @@ type Selector interface {
 // sel selects. It does not descend into directories sel excludes, symlinked
 // directories, nested git repositories and worktrees (directories with their
 // own .git), which are separate checkouts, or, unless sel names them,
-// skipDirs and cache directories (tagged with CACHEDIR.TAG, like Rust's
-// target).
+// skipDirs, cache directories (tagged with CACHEDIR.TAG, like Rust's target)
+// and Go module caches.
 func (w *Worktree) Find(sel Selector) ([]string, error) {
 	var found []string
 	guardedDirs := map[string]bool{} // skipped-by-default directories sel opened
@@ -108,7 +109,7 @@ func (w *Worktree) Find(sel Selector) ([]string, error) {
 			if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
 				return filepath.SkipDir
 			}
-			if skipDirs[d.Name()] || isCacheDir(p) {
+			if skipDirs[d.Name()] || isCacheDir(p) || (d.Name() == "mod" && isGoModuleCache(p)) {
 				if !sel.Names(d.Name()) {
 					return filepath.SkipDir
 				}
@@ -134,6 +135,16 @@ func (w *Worktree) Find(sel Selector) ([]string, error) {
 	})
 	sort.Strings(found)
 	return found, err
+}
+
+// isGoModuleCache reports whether dir, a directory named "mod", is a Go module
+// cache: GOPATH/pkg/mod, which lies inside the worktree when GOPATH is the
+// worktree itself (a GOPATH-style monorepo). It holds downloaded dependencies,
+// and some of them ship their own .vscode files, which are not this project's
+// configuration. Go always creates cache/download in it.
+func isGoModuleCache(dir string) bool {
+	fi, err := os.Stat(filepath.Join(dir, "cache", "download"))
+	return err == nil && fi.IsDir()
 }
 
 // Tracked returns the subset of rels that the project's own git tracks.

@@ -39,9 +39,18 @@ function Install-Moreco {
 
     $version = $env:MORECO_VERSION
     if (-not $version) {
-        $latest = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/releases/latest"
-        $version = $latest.tag_name
-        if (-not $version) { throw "moreco-install: couldn't find the latest release of $repo" }
+        # github.com/OWNER/REPO/releases/latest redirects to .../releases/tag/vX.Y.Z.
+        # (GitHub's API would say too, but it allows only 60 requests an hour
+        # per IP address without a token, which offices and CI runners share.)
+        $request = [System.Net.HttpWebRequest]::Create("https://github.com/$repo/releases/latest")
+        $request.AllowAutoRedirect = $false
+        $request.Method = 'HEAD'
+        $response = $request.GetResponse()
+        try { $location = $response.Headers['Location'] } finally { $response.Close() }
+        if ($location -notmatch '/releases/tag/([^/?#]+)$') {
+            throw "moreco-install: couldn't find the latest release of $repo"
+        }
+        $version = $Matches[1]
     }
     if (-not $version.StartsWith('v')) { $version = "v$version" }
 

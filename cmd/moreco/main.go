@@ -20,6 +20,14 @@ import (
 
 const usage = `usage: moreco <command> [arguments]
 
+Getting started:
+  moreco init <remote>  once per machine: set up the store in a git repository
+                        you control, e.g. an empty private one on GitHub
+  moreco link           once per repository: run inside it to register it
+  moreco push           save this worktree's editor config to the store
+  moreco pull           restore it into any other clone or worktree, merging
+                        it with your local edits
+
 Commands:
   init <remote>       set up the store from a git remote you control
   link [--name NAME]  register the current repository in the store

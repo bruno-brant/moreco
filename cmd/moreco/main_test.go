@@ -212,3 +212,17 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("release version: %q", out)
 	}
 }
+
+func TestHelpShowsGettingStarted(t *testing.T) {
+	for _, arg := range []string{"-h", "--help", "help"} {
+		var out strings.Builder
+		if err := run([]string{arg}, &out); err != nil {
+			t.Fatalf("%s: %v", arg, err)
+		}
+		for _, want := range []string{"Getting started:", "moreco init <remote>", "moreco link", "moreco push", "moreco pull"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: help lacks %q:\n%s", arg, want, out.String())
+			}
+		}
+	}
+}

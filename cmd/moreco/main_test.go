@@ -212,3 +212,68 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("release version: %q", out)
 	}
 }
+
+// runMoreco runs moreco in-process and returns its exit status and output.
+func runMoreco(args ...string) (code int, stdout, stderr string) {
+	var out, errOut strings.Builder
+	code = run(args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestHelp(t *testing.T) {
+	for _, c := range commands {
+		for _, args := range [][]string{{c.name, "-h"}, {c.name, "--help"}, {"help", c.name}} {
+			code, out, errOut := runMoreco(args...)
+			if code != 0 || errOut != "" {
+				t.Errorf("moreco %s: exit %d, stderr %q", strings.Join(args, " "), code, errOut)
+			}
+			if !strings.HasPrefix(out, "Usage:\n  moreco "+c.name) || !strings.Contains(out, c.summary) {
+				t.Errorf("moreco %s:\n%s", strings.Join(args, " "), out)
+			}
+		}
+	}
+
+	// Flags are listed with their values and defaults.
+	_, out, _ := runMoreco("diff", "-h")
+	for _, want := range []string{"\n  -U N ", "show N lines of context (default 3)", "\n  --color WHEN ", "\n  --store "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diff -h lacks %q:\n%s", want, out)
+		}
+	}
+	// A subcommand's -h shows the command's help.
+	if _, out, _ := runMoreco("hook", "install", "-h"); !strings.HasPrefix(out, "Usage:\n  moreco hook install | uninstall") {
+		t.Errorf("hook install -h:\n%s", out)
+	}
+
+	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}} {
+		code, out, _ := runMoreco(args...)
+		if code != 0 || !strings.Contains(out, "\n  init ") || !strings.Contains(out, `"moreco help <command>"`) {
+			t.Errorf("moreco %s: exit %d\n%s", args[0], code, out)
+		}
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"init"}, "moreco init: missing the store's git remote\nUsage: moreco init <remote>\nRun \"moreco help init\" for details.\n"},
+		{[]string{"init", "a", "b"}, "moreco init: expected one argument"},
+		{[]string{"link", "--bogus"}, "moreco link: unknown flag --bogus\n"},
+		{[]string{"push", "-m"}, "moreco push: -m needs a value\n"},
+		{[]string{"diff", "-U", "x"}, "moreco diff: invalid value \"x\" for -U\n"},
+		{[]string{"diff", "--color=sometimes"}, "moreco diff: --color must be auto, always or never"},
+		{[]string{"status", "extra"}, "moreco status: unexpected argument \"extra\"\n"},
+		{[]string{"hook"}, "moreco hook: missing what to do: install or uninstall\n"},
+		{[]string{"hook", "frob"}, "moreco hook: unknown hook command \"frob\""},
+		{[]string{"help", "frob"}, "moreco help: unknown command \"frob\"\n"},
+		{[]string{"frob"}, "moreco: unknown command \"frob\"\nRun \"moreco help\" for the list of commands.\n"},
+		{nil, "Usage:\n  moreco <command> [arguments]"}, // the overview
+	} {
+		code, out, errOut := runMoreco(tc.args...)
+		if code != 2 || out != "" || !strings.Contains(errOut, tc.want) {
+			t.Errorf("moreco %s: exit %d, stdout %q, stderr:\n%s", strings.Join(tc.args, " "), code, out, errOut)
+		}
+	}
+}

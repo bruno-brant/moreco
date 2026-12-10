@@ -253,7 +253,7 @@ func (x *Session) Pull() (*Report, error) {
 
 // localFiles returns the worktree's managed files in store form.
 func (x *Session) localFiles() (files map[string][]byte, skipped []string, err error) {
-	rels, err := x.wt.Find(x.repo.Matches)
+	rels, err := x.wt.Find(x.repo)
 	if err != nil {
 		return nil, nil, err
 	}

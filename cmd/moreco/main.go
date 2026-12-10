@@ -18,76 +18,59 @@ import (
 	"github.com/bruno-brant/moreco/internal/store"
 )
 
-const usage = `usage: moreco <command> [arguments]
-
-Commands:
-  init <remote>       set up the store from a git remote you control
-  link [--name NAME]  register the current repository in the store
-  info                show the store and how the current repository maps to it
-  pull                bring this worktree's files up to date, merging local edits
-  push [-m MESSAGE]   save this worktree's files to the store
-  status              compare this worktree, its last sync and the store
-  diff [--store] [PATH...]
-                      show local edits since the last sync (or, with --store,
-                      the store's changes a pull would bring)
-  resolve [FILE...]   mark conflicted files as resolved (all if none given)
-  hook install        pull automatically into every new worktree of this repository
-  hook uninstall      remove that hook
-  version             print the moreco version
-
-The store is cloned to $MORECO_STORE, or to the user cache directory by default.
-`
-
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
-		if err != errDiffFound {
-			fmt.Fprintln(os.Stderr, "moreco:", err)
-		}
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, out io.Writer) error {
+// run runs moreco with args and returns the exit status: 0, 1 when the
+// command failed, 2 when it was used wrongly.
+func run(args []string, out, errOut io.Writer) int {
+	err := dispatch(args, out)
+	var usage *usageError
+	switch {
+	case err == nil, errors.Is(err, errHelpShown):
+		return 0
+	case err == errNoCommand:
+		printUsage(errOut)
+		return 2
+	case errors.As(err, &usage):
+		printUsageError(errOut, usage)
+		return 2
+	case err != errDiffFound:
+		fmt.Fprintln(errOut, "moreco:", err)
+	}
+	return 1
+}
+
+func dispatch(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		fmt.Fprint(out, usage)
-		return errors.New("no command given")
+		return errNoCommand
 	}
-	switch args[0] {
-	case "init":
-		return cmdInit(args[1:], out)
-	case "link":
-		return cmdLink(args[1:], out)
-	case "info":
-		return cmdInfo(args[1:], out)
-	case "pull":
-		return cmdPull(args[1:], out)
-	case "push":
-		return cmdPush(args[1:], out)
-	case "status":
-		return cmdStatus(args[1:], out)
-	case "diff":
-		return cmdDiff(args[1:], out)
-	case "resolve":
-		return cmdResolve(args[1:], out)
-	case "hook":
-		return cmdHook(args[1:], out)
-	case "version", "--version":
-		fmt.Fprintln(out, "moreco", versionString())
-		return nil
-	case "help", "-h", "--help":
-		fmt.Fprint(out, usage)
-		return nil
+	name := args[0]
+	switch name {
+	case "-h", "--help", "-help":
+		name = "help"
+	case "--version", "-version":
+		name = "version"
 	}
-	return fmt.Errorf("unknown command %q (see `moreco help`)", args[0])
+	c := lookup(name)
+	if c == nil {
+		return &usageError{msg: fmt.Sprintf("unknown command %q", args[0])}
+	}
+	return c.run(c, args[1:], out)
 }
 
-func cmdInit(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	if err := fs.Parse(args); err != nil {
+func cmdInit(c *command, args []string, out io.Writer) error {
+	fs := c.flags()
+	if err := c.parse(fs, args, out); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
-		return errors.New("usage: moreco init <remote>")
+	switch fs.NArg() {
+	case 0:
+		return c.usageErr("missing the store's git remote")
+	case 1:
+	default:
+		return c.usageErr("expected one argument, the store's git remote")
 	}
 	dir, err := store.DefaultDir()
 	if err != nil {
@@ -109,14 +92,14 @@ func openStore() (*store.Store, error) {
 	return store.Open(dir)
 }
 
-func cmdLink(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("link", flag.ContinueOnError)
-	name := fs.String("name", "", "store folder for this repository (default: derived from the remote)")
-	if err := fs.Parse(args); err != nil {
+func cmdLink(c *command, args []string, out io.Writer) error {
+	fs := c.flags()
+	name := fs.String("name", "", "the `name` of the store folder for this repository")
+	if err := c.parse(fs, args, out); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
-		return errors.New("usage: moreco link [--name NAME]")
+	if err := noArgs(c, fs); err != nil {
+		return err
 	}
 	id, err := repoid.Identify(".")
 	if err != nil {
@@ -176,9 +159,9 @@ func cmdLink(args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdInfo(args []string, out io.Writer) error {
-	if len(args) != 0 {
-		return errors.New("usage: moreco info")
+func cmdInfo(c *command, args []string, out io.Writer) error {
+	if err := noFlagsOrArgs(c, args, out); err != nil {
+		return err
 	}
 	s, err := openStore()
 	if err != nil {
@@ -208,7 +191,10 @@ func cmdInfo(args []string, out io.Writer) error {
 	if kind == manifest.ByRootCommit {
 		how = "history; run `moreco link` to add this remote"
 	}
-	fmt.Fprintf(out, "folder:  %s (matched by %s)\nfiles:   %s\n", r.Folder, how, strings.Join(r.Files, ", "))
+	fmt.Fprintf(out, "folder:  %s (matched by %s)\ninclude: %s\n", r.Folder, how, strings.Join(r.Include, ", "))
+	if len(r.Exclude) > 0 {
+		fmt.Fprintf(out, "exclude: %s\n", strings.Join(r.Exclude, ", "))
+	}
 	if ok, file, err := hook.Installed(id.Root); err == nil {
 		state := "not installed (run `moreco hook install`)"
 		if ok {
@@ -234,11 +220,22 @@ func session(offline bool) (*ops.Session, error) {
 	return ops.Open(".", s, ops.Options{Offline: offline})
 }
 
-func noArgs(name string, args []string) error {
-	if len(args) != 0 {
-		return fmt.Errorf("usage: moreco %s", name)
+// noArgs refuses arguments left after the flags.
+func noArgs(c *command, fs *flag.FlagSet) error {
+	if fs.NArg() != 0 {
+		return c.usageErr("unexpected argument %q", fs.Arg(0))
 	}
 	return nil
+}
+
+// noFlagsOrArgs parses args for a command that takes none, which still
+// answers -h.
+func noFlagsOrArgs(c *command, args []string, out io.Writer) error {
+	fs := c.flags()
+	if err := c.parse(fs, args, out); err != nil {
+		return err
+	}
+	return noArgs(c, fs)
 }
 
 func printReport(out io.Writer, r *ops.Report, verb string) {
@@ -256,8 +253,8 @@ func printReport(out io.Writer, r *ops.Report, verb string) {
 	fmt.Fprintf(out, "%s %s at store commit %.12s\n", verb, r.Folder, r.StoreCommit)
 }
 
-func cmdPull(args []string, out io.Writer) error {
-	if err := noArgs("pull", args); err != nil {
+func cmdPull(c *command, args []string, out io.Writer) error {
+	if err := noFlagsOrArgs(c, args, out); err != nil {
 		return err
 	}
 	x, err := session(false)
@@ -276,14 +273,14 @@ func cmdPull(args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdPush(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("push", flag.ContinueOnError)
-	msg := fs.String("m", "", "store commit message")
-	if err := fs.Parse(args); err != nil {
+func cmdPush(c *command, args []string, out io.Writer) error {
+	fs := c.flags()
+	msg := fs.String("m", "", "the store commit's `message` (default: one naming the files)")
+	if err := c.parse(fs, args, out); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
-		return errors.New("usage: moreco push [-m MESSAGE]")
+	if err := noArgs(c, fs); err != nil {
+		return err
 	}
 	x, err := session(false)
 	if err != nil {
@@ -301,8 +298,8 @@ func cmdPush(args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdStatus(args []string, out io.Writer) error {
-	if err := noArgs("status", args); err != nil {
+func cmdStatus(c *command, args []string, out io.Writer) error {
+	if err := noFlagsOrArgs(c, args, out); err != nil {
 		return err
 	}
 	x, err := session(false)
@@ -341,7 +338,11 @@ func cmdStatus(args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdResolve(args []string, out io.Writer) error {
+func cmdResolve(c *command, args []string, out io.Writer) error {
+	fs := c.flags()
+	if err := c.parse(fs, args, out); err != nil {
+		return err
+	}
 	x, err := session(true)
 	if err != nil {
 		return err
@@ -351,7 +352,7 @@ func cmdResolve(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	resolved, err := x.Resolve(cwd, args)
+	resolved, err := x.Resolve(cwd, fs.Args())
 	if err != nil {
 		return err
 	}
@@ -361,46 +362,57 @@ func cmdResolve(args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdHook(args []string, out io.Writer) error {
-	if len(args) == 0 {
-		return errors.New("usage: moreco hook install|uninstall")
-	}
-	switch args[0] {
-	case "install", "uninstall":
-		if len(args) != 1 {
-			return fmt.Errorf("usage: moreco hook %s", args[0])
-		}
-		id, err := repoid.Identify(".")
-		if err != nil {
-			return err
-		}
-		if args[0] == "uninstall" {
-			file, removed, err := hook.Uninstall(id.Root)
-			if err != nil {
-				return err
-			}
-			if !removed {
-				fmt.Fprintln(out, "no moreco hook installed")
-				return nil
-			}
-			fmt.Fprintf(out, "removed the moreco hook from %s\n", file)
-			return nil
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		file, err := hook.Install(id.Root, exe)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "installed in %s\nnew worktrees of this repository will pull automatically\n", file)
-		return nil
-	case "post-checkout":
+func cmdHook(c *command, args []string, out io.Writer) error {
+	// git runs "moreco hook post-checkout <old> <new> <flag>"; not for people,
+	// and its arguments aren't flags.
+	if len(args) > 0 && args[0] == "post-checkout" {
 		hookPostCheckout(args[1:])
 		return nil
 	}
-	return fmt.Errorf("unknown hook command %q", args[0])
+	fs := c.flags()
+	if err := c.parse(fs, args, out); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return c.usageErr("missing what to do: install or uninstall")
+	}
+	sub := fs.Arg(0)
+	if sub != "install" && sub != "uninstall" {
+		return c.usageErr("unknown hook command %q (want install or uninstall)", sub)
+	}
+	// Flags may follow the subcommand too: "moreco hook install -h".
+	if err := c.parse(fs, fs.Args()[1:], out); err != nil {
+		return err
+	}
+	if err := noArgs(c, fs); err != nil {
+		return err
+	}
+	id, err := repoid.Identify(".")
+	if err != nil {
+		return err
+	}
+	if sub == "uninstall" {
+		file, removed, err := hook.Uninstall(id.Root)
+		if err != nil {
+			return err
+		}
+		if !removed {
+			fmt.Fprintln(out, "no moreco hook installed")
+			return nil
+		}
+		fmt.Fprintf(out, "removed the moreco hook from %s\n", file)
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	file, err := hook.Install(id.Root, exe)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "installed in %s\nnew worktrees of this repository will pull automatically\n", file)
+	return nil
 }
 
 // hookPostCheckout runs from the git hook. It only acts when a worktree is
@@ -442,18 +454,21 @@ func hookPostCheckout(args []string) {
 // errDiffFound makes `moreco diff --exit-code` exit 1 without a message.
 var errDiffFound = errors.New("")
 
-func cmdDiff(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
-	fromStore := fs.Bool("store", false, "show the store's changes since the last sync (what `pull` would bring)")
-	context := fs.Int("U", 3, "lines of context")
-	color := fs.String("color", "auto", "colorize output: auto, always or never")
+func cmdDiff(c *command, args []string, out io.Writer) error {
+	fs := c.flags()
+	fromStore := fs.Bool("store", false, "show the store's changes since the last sync (what pull would bring)")
+	context := fs.Int("U", 3, "show `N` lines of context")
+	color := fs.String("color", "auto", "`when` to colorize the output: auto, always or never")
 	exitCode := fs.Bool("exit-code", false, "exit with status 1 if there are differences")
-	if err := fs.Parse(args); err != nil {
+	if err := c.parse(fs, args, out); err != nil {
 		return err
+	}
+	if *context < 0 {
+		return c.usageErr("-U must not be negative")
 	}
 	useColor, err := wantColor(*color, out)
 	if err != nil {
-		return err
+		return c.usageErr("%v", err)
 	}
 	mode := ops.DiffLocal
 	if *fromStore {

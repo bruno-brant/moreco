@@ -98,7 +98,8 @@ in it), except:
 - anything under `.git` or a nested checkout (a directory with its own
   `.git`, e.g. worktrees kept inside the main checkout);
 - anything under a directory that holds other people's code, build output or
-  caches: one tagged with `CACHEDIR.TAG` (Rust's `target`), or one of the
+  caches: one tagged with `CACHEDIR.TAG` (Rust's `target`), a Go module
+  cache (`GOPATH/pkg/mod`, inside the repository when GOPATH is), or one of the
   names tools use, such as `node_modules`, `vendor`, `.venv`/`venv`,
   `__pycache__`, `.gradle`, `Pods`, `.dart_tool`, `_build` and `.terraform`
   (`skipDirs` in `internal/worktree`). Generic names a project might use for

@@ -55,6 +55,19 @@ this clone's remote); otherwise one is named after the remote.`,
 			run:     cmdInfo,
 		},
 		{
+			name:    "config",
+			args:    "[--edit]",
+			summary: "Show or edit which files this repository syncs.",
+			details: `Shows the include and exclude patterns of the current repository's store
+folder. With --edit, opens them in your editor (git's: core.editor,
+$GIT_EDITOR, $VISUAL or $EDITOR) and saves them to the store when you close
+it; an emptied file changes nothing.
+
+The settings are shared by every clone and worktree of the project. See
+"moreco config --edit" for how patterns work.`,
+			run: cmdConfig,
+		},
+		{
 			name:    "pull",
 			summary: "Bring this worktree's files up to date from the store.",
 			details: `Files you haven't edited since the last sync are replaced by the store's

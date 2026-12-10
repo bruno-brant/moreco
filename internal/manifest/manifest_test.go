@@ -35,14 +35,14 @@ repos:
     remotes:
       - github.com/acme/api
     rootCommit: aaa
-    files:
+    include:
       - '**/.vscode/launch.json'
       - '**/.vscode/tasks.json'
   - folder: web
     remotes:
       - github.com/acme/web
     rootCommit: bbb
-    files:
+    include:
       - '**/.vscode/launch.json'
       - '**/.vscode/tasks.json'
 `
@@ -69,6 +69,7 @@ func TestParseEmptyAndErrors(t *testing.T) {
 		"dup folder":     "repos: [{folder: a, files: [x]}, {folder: a, files: [x]}]\n",
 		"shared remote":  "repos: [{folder: a, remotes: [h/r], files: [x]}, {folder: b, remotes: [h/r], files: [x]}]\n",
 		"no files":       "repos: [{folder: a}]\n",
+		"bad exclude":    "repos: [{folder: a, include: [x], exclude: ['../y']}]\n",
 		"abs pattern":    "repos: [{folder: a, files: [/etc/passwd]}]\n",
 		"dotdot pattern": "repos: [{folder: a, files: [../x]}]\n",
 		"git pattern":    "repos: [{folder: a, files: [.git/config]}]\n",
@@ -85,10 +86,10 @@ func TestParseEmptyAndErrors(t *testing.T) {
 func TestFind(t *testing.T) {
 	m := New()
 	m.Repos = []Repo{
-		{Folder: "mono", Remotes: []string{"github.com/acme/mono", "gitlab.com/acme/mono"}, RootCommit: "r1", Files: DefaultFiles},
-		{Folder: "other", Remotes: []string{"github.com/acme/other"}, RootCommit: "r2", Files: DefaultFiles},
-		{Folder: "fork-a", Remotes: []string{"github.com/a/lib"}, RootCommit: "r3", Files: DefaultFiles},
-		{Folder: "fork-b", Remotes: []string{"github.com/b/lib"}, RootCommit: "r3", Files: DefaultFiles},
+		{Folder: "mono", Remotes: []string{"github.com/acme/mono", "gitlab.com/acme/mono"}, RootCommit: "r1", Include: DefaultInclude},
+		{Folder: "other", Remotes: []string{"github.com/acme/other"}, RootCommit: "r2", Include: DefaultInclude},
+		{Folder: "fork-a", Remotes: []string{"github.com/a/lib"}, RootCommit: "r3", Include: DefaultInclude},
+		{Folder: "fork-b", Remotes: []string{"github.com/b/lib"}, RootCommit: "r3", Include: DefaultInclude},
 	}
 
 	r, kind, err := m.Find(id("r1", "gitlab.com/acme/mono"))
@@ -192,8 +193,58 @@ func TestMatchGlob(t *testing.T) {
 			t.Errorf("MatchGlob(%q, %q) = %v", c.pat, c.name, got)
 		}
 	}
-	r := Repo{Files: DefaultFiles}
-	if !r.Matches("apps/api/.vscode/tasks.json") || r.Matches("README.md") {
-		t.Error("Repo.Matches")
+}
+
+func TestSelects(t *testing.T) {
+	r := Repo{
+		Include: []string{"**/.vscode/*.json", "tools/vendor/.vscode/launch.json", "**/target/.vscode/*.json"},
+		Exclude: []string{"legacy", "apps/*/.vscode/settings.json", "old/**"},
+	}
+	cases := []struct {
+		rel     string
+		guarded []bool
+		want    bool
+	}{
+		{"apps/api/.vscode/launch.json", nil, true},
+		{"README.md", nil, false},
+		// Excluded: a matching file, or anything under a matching folder.
+		{"apps/api/.vscode/settings.json", nil, false},
+		{"legacy/.vscode/launch.json", nil, false},
+		{"legacy/a/b/.vscode/launch.json", nil, false},
+		{"old/.vscode/launch.json", nil, false},
+		{"older/.vscode/launch.json", nil, true},
+		// A normally skipped folder is reached only by a pattern spelling it.
+		{"tools/vendor/.vscode/launch.json", []bool{false, true, false, false}, true},
+		{"tools/vendor/.vscode/tasks.json", []bool{false, true, false, false}, false},
+		{"tools/vendor/x/.vscode/launch.json", []bool{false, true, false, false, false}, false},
+		{"apps/cli/target/.vscode/tasks.json", []bool{false, false, true, false, false}, true},
+		{"apps/cli/target/debug/.vscode/tasks.json", []bool{false, false, true, false, false, false}, false},
+		// Without the guard, ** matches through it.
+		{"tools/vendor/x/.vscode/launch.json", nil, true},
+	}
+	for _, c := range cases {
+		if got := r.Selects(c.rel, c.guarded); got != c.want {
+			t.Errorf("Selects(%q, %v) = %v", c.rel, c.guarded, got)
+		}
+	}
+	if !r.Names("vendor") || !r.Names("target") || !r.Names(".vscode") || r.Names("node_modules") {
+		t.Error("Names")
+	}
+	if !r.Excludes("legacy") || !r.Excludes("old") || r.Excludes("apps") {
+		t.Error("Excludes on directories")
+	}
+}
+
+func TestLegacyFilesKey(t *testing.T) {
+	m, err := Parse([]byte("version: 1\nrepos:\n  - folder: a\n    files: ['**/.vscode/launch.json']\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := m.Repos[0]; len(r.Include) != 1 || r.LegacyFiles != nil {
+		t.Fatalf("files not moved to include: %+v", r)
+	}
+	data, _ := m.Marshal()
+	if strings.Contains(string(data), "files:") || !strings.Contains(string(data), "include:") {
+		t.Fatalf("written back:\n%s", data)
 	}
 }

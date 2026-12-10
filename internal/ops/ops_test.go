@@ -478,3 +478,43 @@ func TestDiff(t *testing.T) {
 		t.Fatalf("store diff:\n%s", u)
 	}
 }
+
+// configure sets the project's include and exclude patterns in the store.
+func (e *env) configure(include, exclude []string) {
+	e.t.Helper()
+	if err := e.store.Sync(); err != nil {
+		e.t.Fatal(err)
+	}
+	m, _ := e.store.Manifest()
+	m.Repos[0].Include, m.Repos[0].Exclude = include, exclude
+	if err := e.store.SaveManifest(m); err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := e.store.CommitAndPush("configure"); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestIncludeAndExclude(t *testing.T) {
+	e := setup(t)
+	e.configure(
+		[]string{"**/.vscode/*.json", "tools/vendor/.vscode/launch.json"},
+		[]string{"legacy", "**/.vscode/settings.json"},
+	)
+	write(t, e.main, launch, "{}\n")
+	write(t, e.main, ".vscode/settings.json", "{}\n")
+	write(t, e.main, "legacy/.vscode/launch.json", "{}\n")
+	write(t, e.main, "tools/vendor/.vscode/launch.json", "{}\n")
+	write(t, e.main, "tools/vendor/lib/.vscode/launch.json", "{}\n") // ** doesn't open vendor
+	write(t, e.main, "node_modules/x/.vscode/launch.json", "{}\n")
+	got := kinds(e.mustPush(e.main))
+	if got != "added:.vscode/launch.json added:tools/vendor/.vscode/launch.json" {
+		t.Fatalf("push: %s", got)
+	}
+
+	// Excluding a file that is in the store removes it on the next push.
+	e.configure([]string{"**/.vscode/*.json"}, []string{"legacy", "**/.vscode/settings.json", "tools"})
+	if got := kinds(e.mustPush(e.main)); got != "deleted:tools/vendor/.vscode/launch.json" {
+		t.Fatalf("push after excluding: %s", got)
+	}
+}

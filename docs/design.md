@@ -42,15 +42,21 @@ store/
 ```
 
 **Manifest** (`moreco.yaml`) maps repositories to store folders and lists the
-managed file globs:
+globs of the files each manages (`include`) and leaves alone (`exclude`):
 
 ```yaml
 repos:
   - folder: my-monorepo
     remotes: [github.com/acme/my-monorepo]   # normalized remote URLs
     rootCommit: 3f2a…                        # identity check / fallback
-    files: ["**/.vscode/launch.json", "**/.vscode/tasks.json"]
+    include: ["**/.vscode/launch.json", "**/.vscode/tasks.json"]
+    exclude: ["legacy"]                      # optional
 ```
+
+moreco v0.1 called `include` `files`; that name is still read, and written
+back as `include`. `moreco config` shows a project's `include` and `exclude`,
+and `moreco config --edit` edits them in the user's editor (git's), checks
+them, and commits them to the store.
 
 Matching a checkout to a folder: a listed remote wins (and its root commit
 must agree, catching a URL reused for another project); otherwise the root
@@ -83,16 +89,26 @@ The merge base for each file is the store's content at that commit
 (`<commit>:<folder>/<file>`), read from the store's git history, so the state
 file stays tiny.
 
-**Which files are managed** — files under the worktree matching the
-project's globs, except: files the project's own git tracks (already shared;
-moreco reports them as skipped), and anything under `.git`, a nested checkout
-(a directory with its own `.git`, e.g. worktrees kept inside the main
-checkout), a directory tagged with `CACHEDIR.TAG` (Rust's `target`), or a
-folder that tools name for dependencies, build output or caches:
-`node_modules`, `vendor`, `.venv`/`venv`, `__pycache__`, `.gradle`, `Pods`,
-`.dart_tool`, `_build`, `.terraform` and others (`skipDirs` in
-`internal/worktree`). Generic names a project might use for its own code,
-like `build` or `deps`, are not skipped.
+**Which files are managed** — files under the worktree matching an `include`
+glob and no `exclude` glob (an exclude matching a directory covers everything
+in it), except:
+
+- files the project's own git tracks (already shared; moreco reports them as
+  skipped);
+- anything under `.git` or a nested checkout (a directory with its own
+  `.git`, e.g. worktrees kept inside the main checkout);
+- anything under a directory that holds other people's code, build output or
+  caches: one tagged with `CACHEDIR.TAG` (Rust's `target`), or one of the
+  names tools use, such as `node_modules`, `vendor`, `.venv`/`venv`,
+  `__pycache__`, `.gradle`, `Pods`, `.dart_tool`, `_build` and `.terraform`
+  (`skipDirs` in `internal/worktree`). Generic names a project might use for
+  its own code, like `build` or `deps`, are not skipped. An `include` glob
+  can still reach into such a directory by spelling its name at its
+  position: `tools/vendor/.vscode/launch.json` does, `**/.vscode/launch.json`
+  doesn't.
+
+Files in the store that the globs no longer select are removed from it by the
+next `push`.
 
 ## Commands (v1)
 
@@ -100,6 +116,7 @@ like `build` or `deps`, are not skipped.
 |---|---|
 | `moreco init <remote>` | Clone the store locally. |
 | `moreco link [--name]` | Register the current repo in the manifest. |
+| `moreco config [--edit]` | Show, or edit in the user's editor, the project's `include` and `exclude` globs. |
 | `moreco pull` | Fetch the store and bring managed files up to date, merging with local edits. |
 | `moreco push` | Copy managed files into the store, commit, push. |
 | `moreco status` | Per file: changed locally and/or in the store since the last sync. |

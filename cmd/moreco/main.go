@@ -191,7 +191,10 @@ func cmdInfo(c *command, args []string, out io.Writer) error {
 	if kind == manifest.ByRootCommit {
 		how = "history; run `moreco link` to add this remote"
 	}
-	fmt.Fprintf(out, "folder:  %s (matched by %s)\nfiles:   %s\n", r.Folder, how, strings.Join(r.Files, ", "))
+	fmt.Fprintf(out, "folder:  %s (matched by %s)\ninclude: %s\n", r.Folder, how, strings.Join(r.Include, ", "))
+	if len(r.Exclude) > 0 {
+		fmt.Fprintf(out, "exclude: %s\n", strings.Join(r.Exclude, ", "))
+	}
 	if ok, file, err := hook.Installed(id.Root); err == nil {
 		state := "not installed (run `moreco hook install`)"
 		if ok {

@@ -65,13 +65,27 @@ func isCacheDir(dir string) bool {
 	return err == nil && string(buf) == signature
 }
 
-// Find returns the slash-separated paths, relative to the root, of files for
-// which match returns true. It does not descend into skipDirs, cache
-// directories (tagged with CACHEDIR.TAG, like Rust's target), symlinked
-// directories, or nested git repositories and worktrees (directories with
-// their own .git), which are separate checkouts.
-func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
+// Selector chooses the files Find returns (manifest.Repo is one).
+type Selector interface {
+	// Excludes reports whether to leave out the file or directory at rel.
+	Excludes(rel string) bool
+	// Names reports whether to search a directory moreco normally skips,
+	// one of skipDirs or a tagged cache directory, called dir.
+	Names(dir string) bool
+	// Selects reports whether the file at rel is wanted. guarded[i] is true
+	// when the i-th directory of rel is one moreco normally skips.
+	Selects(rel string, guarded []bool) bool
+}
+
+// Find returns the slash-separated paths, relative to the root, of the files
+// sel selects. It does not descend into directories sel excludes, symlinked
+// directories, nested git repositories and worktrees (directories with their
+// own .git), which are separate checkouts, or, unless sel names them,
+// skipDirs and cache directories (tagged with CACHEDIR.TAG, like Rust's
+// target).
+func (w *Worktree) Find(sel Selector) ([]string, error) {
 	var found []string
+	guardedDirs := map[string]bool{} // skipped-by-default directories sel opened
 	err := filepath.WalkDir(w.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
@@ -82,23 +96,38 @@ func (w *Worktree) Find(match func(rel string) bool) ([]string, error) {
 		if p == w.Root {
 			return nil
 		}
+		rel, err := filepath.Rel(w.Root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if skipDirs[d.Name()] || isCacheDir(p) {
+			if d.Name() == ".git" || sel.Excludes(rel) {
 				return filepath.SkipDir
 			}
 			if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
 				return filepath.SkipDir
+			}
+			if skipDirs[d.Name()] || isCacheDir(p) {
+				if !sel.Names(d.Name()) {
+					return filepath.SkipDir
+				}
+				guardedDirs[rel] = true
 			}
 			return nil
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		rel, err := filepath.Rel(w.Root, p)
-		if err != nil {
-			return err
+		var guarded []bool
+		if len(guardedDirs) > 0 {
+			segs := strings.Split(rel, "/")
+			guarded = make([]bool, len(segs))
+			for i := range segs[:len(segs)-1] {
+				guarded[i] = guardedDirs[strings.Join(segs[:i+1], "/")]
+			}
 		}
-		if rel = filepath.ToSlash(rel); match(rel) {
+		if sel.Selects(rel, guarded) {
 			found = append(found, rel)
 		}
 		return nil

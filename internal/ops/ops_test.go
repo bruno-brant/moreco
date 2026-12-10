@@ -380,6 +380,52 @@ func TestTrackedFilesAreLeftAlone(t *testing.T) {
 	}
 }
 
+// A config that is a symlink (to a file shared by several worktrees, say) is
+// skipped and reported: writing through it would change the shared file, and
+// pushing without it must not delete the store's copy.
+func TestLinkedFilesAreLeftAlone(t *testing.T) {
+	e := setup(t)
+	write(t, e.main, launch, "{ \"real\": true }\n")
+	e.mustPush(e.main)
+
+	shared := filepath.Join(testgit.TempDir(t), "shared.json")
+	write(t, filepath.Dir(shared), filepath.Base(shared), "{ \"shared\": true }\n")
+	wt := e.worktree("linked")
+	if err := os.MkdirAll(filepath.Join(wt, ".vscode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(wt, filepath.FromSlash(launch))); err != nil {
+		t.Skipf("cannot create symlinks here: %v", err)
+	}
+
+	if got := kinds(e.pull(wt)); got != "skipped:"+launch {
+		t.Fatalf("pull: %s", got)
+	}
+	if got := read(t, filepath.Dir(shared), filepath.Base(shared)); got != "{ \"shared\": true }\n" {
+		t.Fatalf("pull wrote through the link into the shared file: %q", got)
+	}
+	if got := kinds(e.mustPush(wt)); got != "skipped:"+launch {
+		t.Fatalf("push: %s", got)
+	}
+	files, err := e.store.ReadFolder("mono")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(files[launch]); got != "{ \"real\": true }\n" {
+		t.Fatalf("push from the linked worktree changed the store's copy: %q", got)
+	}
+
+	x := e.session(wt)
+	defer x.Close()
+	st, err := x.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Files) != 1 || !st.Files[0].Link || st.Files[0].Path != launch {
+		t.Fatalf("status: %+v", st.Files)
+	}
+}
+
 func TestNestedWorktreeNotScanned(t *testing.T) {
 	e := setup(t)
 	nested := filepath.Join(e.main, ".worktrees", "feature")

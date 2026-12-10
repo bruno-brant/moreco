@@ -78,16 +78,37 @@ type Selector interface {
 	Selects(rel string, guarded []bool) bool
 }
 
+// linkMode marks directory entries moreco treats as links: symlinks, and on
+// Windows junctions, which Go reports as irregular files.
+const linkMode = fs.ModeSymlink | fs.ModeIrregular
+
 // Find returns the slash-separated paths, relative to the root, of the files
 // sel selects. It does not descend into directories sel excludes, symlinked
 // directories, nested git repositories and worktrees (directories with their
 // own .git), which are separate checkouts, or, unless sel names them,
 // skipDirs, cache directories (tagged with CACHEDIR.TAG, like Rust's target)
 // and Go module caches.
-func (w *Worktree) Find(sel Selector) ([]string, error) {
-	var found []string
+//
+// Selected paths that are links, or that sit directly in a linked directory
+// (a .vscode linked to a shared folder, say), are returned in links instead:
+// moreco never reads or writes through a link, since that would change the
+// file it points to for everything else that links to it.
+func (w *Worktree) Find(sel Selector) (found, links []string, err error) {
 	guardedDirs := map[string]bool{} // skipped-by-default directories sel opened
-	err := filepath.WalkDir(w.Root, func(p string, d fs.DirEntry, err error) error {
+	// guard returns rel's guarded flags for sel.Selects: which of the
+	// directories above it are ones moreco normally skips.
+	guard := func(rel string) []bool {
+		if len(guardedDirs) == 0 {
+			return nil
+		}
+		segs := strings.Split(rel, "/")
+		g := make([]bool, len(segs))
+		for i := range segs[:len(segs)-1] {
+			g[i] = guardedDirs[strings.Join(segs[:i+1], "/")]
+		}
+		return g
+	}
+	err = filepath.WalkDir(w.Root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
 				return nil
@@ -117,24 +138,55 @@ func (w *Worktree) Find(sel Selector) ([]string, error) {
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		if d.Type()&linkMode != 0 {
+			if sel.Selects(rel, guard(rel)) {
+				links = append(links, rel)
+				return nil
+			}
+			// A linked directory: report the selected files directly in it.
+			entries, err := os.ReadDir(p)
+			if err != nil {
+				return nil // a linked file, or a dangling link
+			}
+			if skipDirs[d.Name()] || isCacheDir(p) || (d.Name() == "mod" && isGoModuleCache(p)) {
+				guardedDirs[rel] = true
+			}
+			for _, e := range entries {
+				if child := rel + "/" + e.Name(); sel.Selects(child, guard(child)) {
+					links = append(links, child)
+				}
+			}
 			return nil
 		}
-		var guarded []bool
-		if len(guardedDirs) > 0 {
-			segs := strings.Split(rel, "/")
-			guarded = make([]bool, len(segs))
-			for i := range segs[:len(segs)-1] {
-				guarded[i] = guardedDirs[strings.Join(segs[:i+1], "/")]
-			}
-		}
-		if sel.Selects(rel, guarded) {
+		if d.Type().IsRegular() && sel.Selects(rel, guard(rel)) {
 			found = append(found, rel)
 		}
 		return nil
 	})
 	sort.Strings(found)
-	return found, err
+	sort.Strings(links)
+	return found, links, err
+}
+
+// Linked reports whether rel, or any directory on the way to it from the root,
+// is a link (see Find). Reading or writing rel would then go through the link.
+// A path that does not exist is not linked.
+func (w *Worktree) Linked(rel string) (bool, error) {
+	p := w.Root
+	for _, part := range strings.Split(rel, "/") {
+		p = filepath.Join(p, part)
+		fi, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if fi.Mode()&linkMode != 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // isGoModuleCache reports whether dir, a directory named "mod", is a Go module

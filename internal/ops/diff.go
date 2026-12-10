@@ -37,10 +37,11 @@ func (x *Session) Diff(mode DiffMode, cwd string, paths []string) ([]FileDiff, e
 		return nil, err
 	}
 	var other map[string][]byte
+	var links []string
 	if mode == DiffStore {
 		other, err = x.store.ReadFolder(x.repo.Folder)
 	} else {
-		other, _, err = x.localFilesSince(base)
+		other, _, links, err = x.localFilesSince(base)
 	}
 	if err != nil {
 		return nil, err
@@ -50,9 +51,10 @@ func (x *Session) Diff(mode DiffMode, cwd string, paths []string) ([]FileDiff, e
 		return nil, err
 	}
 
+	isLink := set(links)
 	var diffs []FileDiff
 	for _, p := range union(base, other) {
-		if !selected(p, filter) {
+		if !selected(p, filter) || isLink[p] {
 			continue
 		}
 		o, ook := base[p]

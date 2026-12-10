@@ -35,7 +35,7 @@ const (
 	Deleted  Kind = "deleted"  // pull: removed (gone from the store); push: removed from the store
 	Merged   Kind = "merged"   // pull: store changes merged into local edits
 	Conflict Kind = "conflict" // pull: needs manual resolution
-	Skipped  Kind = "skipped"  // tracked by the project's own git; left alone
+	Skipped  Kind = "skipped"  // tracked by the project's own git, or a link; left alone
 	Added    Kind = "added"    // push: new in the store
 	Changed  Kind = "changed"  // push: changed in the store
 )
@@ -187,6 +187,14 @@ func (x *Session) Pull() (*Report, error) {
 			}
 			continue
 		}
+		if linked, err := x.wt.Linked(p); err != nil {
+			return nil, err
+		} else if linked {
+			if tok {
+				rep.add(p, Skipped, linkNote)
+			}
+			continue
+		}
 		o, ook, err := x.readLocal(p)
 		if err != nil {
 			return nil, err
@@ -252,14 +260,14 @@ func (x *Session) Pull() (*Report, error) {
 }
 
 // localFiles returns the worktree's managed files in store form.
-func (x *Session) localFiles() (files map[string][]byte, skipped []string, err error) {
-	rels, err := x.wt.Find(x.repo)
+func (x *Session) localFiles() (files map[string][]byte, skipped, links []string, err error) {
+	rels, links, err := x.wt.Find(x.repo)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	tracked, err := x.wt.Tracked(rels)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	files = map[string][]byte{}
 	for _, rel := range rels {
@@ -269,32 +277,53 @@ func (x *Session) localFiles() (files map[string][]byte, skipped []string, err e
 		}
 		data, ok, err := x.readLocal(rel)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if ok {
 			files[rel] = data
 		}
 	}
-	return files, skipped, nil
+	return files, skipped, links, nil
 }
+
+// linkNote explains why a linked file is skipped.
+const linkNote = "a symlink; moreco only manages real files"
 
 // localFilesSince is localFiles plus files that were synced (present in
 // base) but no longer match the globs: those still count as tracked by moreco.
-func (x *Session) localFilesSince(base map[string][]byte) (map[string][]byte, []string, error) {
-	local, skipped, err := x.localFiles()
+func (x *Session) localFilesSince(base map[string][]byte) (local map[string][]byte, skipped, links []string, err error) {
+	local, skipped, links, err = x.localFiles()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	isLink := set(links)
 	for p := range base {
-		if _, ok := local[p]; !ok {
-			if data, ok, err := x.readLocal(p); err != nil {
-				return nil, nil, err
-			} else if ok {
-				local[p] = data
-			}
+		if _, ok := local[p]; ok || isLink[p] {
+			continue
+		}
+		if linked, err := x.wt.Linked(p); err != nil {
+			return nil, nil, nil, err
+		} else if linked {
+			links = append(links, p)
+			isLink[p] = true
+			continue
+		}
+		if data, ok, err := x.readLocal(p); err != nil {
+			return nil, nil, nil, err
+		} else if ok {
+			local[p] = data
 		}
 	}
-	return local, skipped, nil
+	sort.Strings(links)
+	return local, skipped, links, nil
+}
+
+func set(paths []string) map[string]bool {
+	m := map[string]bool{}
+	for _, p := range paths {
+		m[p] = true
+	}
+	return m
 }
 
 // upToDate reports whether the store's folder is unchanged since the last
@@ -331,7 +360,7 @@ func (x *Session) Push(message string) (*Report, error) {
 		return nil, ErrBehind
 	}
 
-	files, skipped, err := x.localFiles()
+	files, skipped, links, err := x.localFiles()
 	if err != nil {
 		return nil, err
 	}
@@ -348,6 +377,13 @@ func (x *Session) Push(message string) (*Report, error) {
 	rep := &Report{Folder: x.repo.Folder}
 	for _, p := range skipped {
 		rep.add(p, Skipped, "tracked by the project's git")
+	}
+	for _, p := range links {
+		rep.add(p, Skipped, linkNote)
+		// Keep the store's copy: a link here is not a deletion.
+		if c, ok := current[p]; ok {
+			files[p] = c
+		}
 	}
 	for _, p := range union(files, current) {
 		n, nok := files[p]
@@ -397,6 +433,7 @@ type FileStatus struct {
 	Store    Change // store vs last sync
 	Conflict bool
 	Tracked  bool
+	Link     bool // a link: moreco neither reads nor writes it
 }
 
 // Change is a file's change relative to the last sync.
@@ -435,7 +472,7 @@ func (x *Session) Status() (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	local, skipped, err := x.localFilesSince(base)
+	local, skipped, links, err := x.localFilesSince(base)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +484,14 @@ func (x *Session) Status() (*Status, error) {
 	for _, p := range skipped {
 		st.Files = append(st.Files, FileStatus{Path: p, Tracked: true})
 	}
+	isLink := set(links)
+	for _, p := range links {
+		st.Files = append(st.Files, FileStatus{Path: p, Link: true})
+	}
 	for _, p := range union(base, theirs, local) {
+		if isLink[p] {
+			continue
+		}
 		b, bok := base[p]
 		l, lok := local[p]
 		t, tok := theirs[p]

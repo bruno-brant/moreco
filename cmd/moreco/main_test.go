@@ -297,3 +297,39 @@ func TestCompletion(t *testing.T) {
 		t.Errorf("completion bash: %d", code)
 	}
 }
+
+func TestStatusHidesIgnoredFiles(t *testing.T) {
+	testgit.Isolate(t)
+	t.Setenv("MORECO_STORE", filepath.Join(testgit.TempDir(t), "store"))
+	c := cli{t, buildBinary(t)}
+	remote := testgit.BareRemote(t)
+	main := testgit.Repo(t)
+	c.git(main, "remote", "add", "origin", "git@github.com:acme/mono.git")
+	c.moreco(main, "init", remote)
+	c.moreco(main, "link")
+	// The project's git tracks tasks.json, so moreco leaves it alone.
+	testgit.WriteFile(t, filepath.Join(main, ".vscode", "tasks.json"), "{}\n")
+	c.git(main, "add", ".vscode/tasks.json")
+	c.git(main, "commit", "--quiet", "-m", "team tasks")
+
+	out := c.moreco(main, "status")
+	if !strings.Contains(out, "no changes\n") ||
+		!strings.Contains(out, "1 matching file ignored: tracked by the project's git, or symlinks (`moreco status --all` lists them)\n") ||
+		strings.Contains(out, "tasks.json") {
+		t.Fatalf("status:\n%s", out)
+	}
+
+	testgit.WriteFile(t, filepath.Join(main, ".vscode", "launch.json"), "{}\n")
+	out = c.moreco(main, "status")
+	if !strings.Contains(out, "  A  .vscode/launch.json\n") || !strings.Contains(out, "1 matching file ignored") || strings.Contains(out, "tasks.json") {
+		t.Fatalf("status with a change:\n%s", out)
+	}
+
+	for _, flag := range []string{"--all", "-a"} {
+		out = c.moreco(main, "status", flag)
+		if !strings.Contains(out, "  -- .vscode/tasks.json  (tracked by the project's git; ignored)\n") ||
+			!strings.Contains(out, "  A  .vscode/launch.json\n") || strings.Contains(out, "matching file ignored") {
+			t.Fatalf("status %s:\n%s", flag, out)
+		}
+	}
+}

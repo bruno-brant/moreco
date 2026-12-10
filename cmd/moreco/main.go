@@ -4,7 +4,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -22,61 +21,12 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run runs moreco with args and returns the exit status: 0, 1 when the
-// command failed, 2 when it was used wrongly.
-func run(args []string, out, errOut io.Writer) int {
-	err := dispatch(args, out)
-	var usage *usageError
-	switch {
-	case err == nil, errors.Is(err, errHelpShown):
-		return 0
-	case err == errNoCommand:
-		printUsage(errOut)
-		return 2
-	case errors.As(err, &usage):
-		printUsageError(errOut, usage)
-		return 2
-	case err != errDiffFound:
-		fmt.Fprintln(errOut, "moreco:", err)
-	}
-	return 1
-}
-
-func dispatch(args []string, out io.Writer) error {
-	if len(args) == 0 {
-		return errNoCommand
-	}
-	name := args[0]
-	switch name {
-	case "-h", "--help", "-help":
-		name = "help"
-	case "--version", "-version":
-		name = "version"
-	}
-	c := lookup(name)
-	if c == nil {
-		return &usageError{msg: fmt.Sprintf("unknown command %q", args[0])}
-	}
-	return c.run(c, args[1:], out)
-}
-
-func cmdInit(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
-	switch fs.NArg() {
-	case 0:
-		return c.usageErr("missing the store's git remote")
-	case 1:
-	default:
-		return c.usageErr("expected one argument, the store's git remote")
-	}
+func runInit(out io.Writer, remote string) error {
 	dir, err := store.DefaultDir()
 	if err != nil {
 		return err
 	}
-	s, err := store.Init(fs.Arg(0), dir)
+	s, err := store.Init(remote, dir)
 	if err != nil {
 		return err
 	}
@@ -92,15 +42,7 @@ func openStore() (*store.Store, error) {
 	return store.Open(dir)
 }
 
-func cmdLink(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	name := fs.String("name", "", "the `name` of the store folder for this repository")
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
-	if err := noArgs(c, fs); err != nil {
-		return err
-	}
+func runLink(out io.Writer, name string) error {
 	id, err := repoid.Identify(".")
 	if err != nil {
 		return err
@@ -122,7 +64,7 @@ func cmdLink(c *command, args []string, out io.Writer) error {
 		return err
 	}
 
-	folder := *name
+	folder := name
 	if folder == "" {
 		existing, _, err := m.Find(id)
 		switch {
@@ -159,10 +101,7 @@ func cmdLink(c *command, args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdInfo(c *command, args []string, out io.Writer) error {
-	if err := noFlagsOrArgs(c, args, out); err != nil {
-		return err
-	}
+func runInfo(out io.Writer) error {
 	s, err := openStore()
 	if err != nil {
 		return err
@@ -220,24 +159,6 @@ func session(offline bool) (*ops.Session, error) {
 	return ops.Open(".", s, ops.Options{Offline: offline})
 }
 
-// noArgs refuses arguments left after the flags.
-func noArgs(c *command, fs *flag.FlagSet) error {
-	if fs.NArg() != 0 {
-		return c.usageErr("unexpected argument %q", fs.Arg(0))
-	}
-	return nil
-}
-
-// noFlagsOrArgs parses args for a command that takes none, which still
-// answers -h.
-func noFlagsOrArgs(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
-	return noArgs(c, fs)
-}
-
 func printReport(out io.Writer, r *ops.Report, verb string) {
 	if len(r.Actions) == 0 {
 		fmt.Fprintf(out, "%s: already up to date\n", r.Folder)
@@ -253,10 +174,7 @@ func printReport(out io.Writer, r *ops.Report, verb string) {
 	fmt.Fprintf(out, "%s %s at store commit %.12s\n", verb, r.Folder, r.StoreCommit)
 }
 
-func cmdPull(c *command, args []string, out io.Writer) error {
-	if err := noFlagsOrArgs(c, args, out); err != nil {
-		return err
-	}
+func runPull(out io.Writer) error {
 	x, err := session(false)
 	if err != nil {
 		return err
@@ -273,24 +191,16 @@ func cmdPull(c *command, args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdPush(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	msg := fs.String("m", "", "the store commit's `message` (default: one naming the files)")
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
-	if err := noArgs(c, fs); err != nil {
-		return err
-	}
+func runPush(out io.Writer, msg string) error {
 	x, err := session(false)
 	if err != nil {
 		return err
 	}
 	defer x.Close()
-	if *msg == "" {
-		*msg = x.PushMessage()
+	if msg == "" {
+		msg = x.PushMessage()
 	}
-	r, err := x.Push(*msg)
+	r, err := x.Push(msg)
 	if err != nil {
 		return err
 	}
@@ -298,10 +208,7 @@ func cmdPush(c *command, args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdStatus(c *command, args []string, out io.Writer) error {
-	if err := noFlagsOrArgs(c, args, out); err != nil {
-		return err
-	}
+func runStatus(out io.Writer) error {
 	x, err := session(false)
 	if err != nil {
 		return err
@@ -338,11 +245,7 @@ func cmdStatus(c *command, args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdResolve(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
+func runResolve(out io.Writer, files []string) error {
 	x, err := session(true)
 	if err != nil {
 		return err
@@ -352,7 +255,7 @@ func cmdResolve(c *command, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	resolved, err := x.Resolve(cwd, fs.Args())
+	resolved, err := x.Resolve(cwd, files)
 	if err != nil {
 		return err
 	}
@@ -362,36 +265,13 @@ func cmdResolve(c *command, args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdHook(c *command, args []string, out io.Writer) error {
-	// git runs "moreco hook post-checkout <old> <new> <flag>"; not for people,
-	// and its arguments aren't flags.
-	if len(args) > 0 && args[0] == "post-checkout" {
-		hookPostCheckout(args[1:])
-		return nil
-	}
-	fs := c.flags()
-	if err := c.parse(fs, args, out); err != nil {
-		return err
-	}
-	if fs.NArg() == 0 {
-		return c.usageErr("missing what to do: install or uninstall")
-	}
-	sub := fs.Arg(0)
-	if sub != "install" && sub != "uninstall" {
-		return c.usageErr("unknown hook command %q (want install or uninstall)", sub)
-	}
-	// Flags may follow the subcommand too: "moreco hook install -h".
-	if err := c.parse(fs, fs.Args()[1:], out); err != nil {
-		return err
-	}
-	if err := noArgs(c, fs); err != nil {
-		return err
-	}
+// runHook installs the post-checkout hook, or with uninstall removes it.
+func runHook(out io.Writer, uninstall bool) error {
 	id, err := repoid.Identify(".")
 	if err != nil {
 		return err
 	}
-	if sub == "uninstall" {
+	if uninstall {
 		file, removed, err := hook.Uninstall(id.Root)
 		if err != nil {
 			return err
@@ -454,24 +334,24 @@ func hookPostCheckout(args []string) {
 // errDiffFound makes `moreco diff --exit-code` exit 1 without a message.
 var errDiffFound = errors.New("")
 
-func cmdDiff(c *command, args []string, out io.Writer) error {
-	fs := c.flags()
-	fromStore := fs.Bool("store", false, "show the store's changes since the last sync (what pull would bring)")
-	context := fs.Int("U", 3, "show `N` lines of context")
-	color := fs.String("color", "auto", "`when` to colorize the output: auto, always or never")
-	exitCode := fs.Bool("exit-code", false, "exit with status 1 if there are differences")
-	if err := c.parse(fs, args, out); err != nil {
-		return err
+// diffOptions are moreco diff's flags.
+type diffOptions struct {
+	store    bool
+	context  int
+	color    string
+	exitCode bool
+}
+
+func runDiff(out io.Writer, o diffOptions, paths []string) error {
+	if o.context < 0 {
+		return usageErr("--unified must not be negative")
 	}
-	if *context < 0 {
-		return c.usageErr("-U must not be negative")
-	}
-	useColor, err := wantColor(*color, out)
+	useColor, err := wantColor(o.color, out)
 	if err != nil {
-		return c.usageErr("%v", err)
+		return usageErr("%v", err)
 	}
 	mode := ops.DiffLocal
-	if *fromStore {
+	if o.store {
 		mode = ops.DiffStore
 	}
 	// Local edits need no network; incoming changes need a fresh fetch.
@@ -484,18 +364,18 @@ func cmdDiff(c *command, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	diffs, err := x.Diff(mode, cwd, fs.Args())
+	diffs, err := x.Diff(mode, cwd, paths)
 	if err != nil {
 		return err
 	}
 	for _, d := range diffs {
-		text := d.Unified(*context)
+		text := d.Unified(o.context)
 		if useColor {
 			text = colorize(text)
 		}
 		fmt.Fprint(out, text)
 	}
-	if *exitCode && len(diffs) > 0 {
+	if o.exitCode && len(diffs) > 0 {
 		return errDiffFound
 	}
 	return nil

@@ -48,6 +48,9 @@ Or download an archive from the releases yourself, or build with Go:
 go install github.com/bruno-brant/moreco/cmd/moreco@latest
 ```
 
+Shell completion: `moreco completion bash|zsh|fish|powershell --help` says
+how to install it.
+
 ## Quick start
 
 ```bash

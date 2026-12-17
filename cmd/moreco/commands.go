@@ -140,13 +140,13 @@ func statusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Compare this worktree, its last sync and the store",
-		Long: `Lists each changed file with two columns, like "git status --short": the
-first for this worktree, the second for the store, both relative to the
-last sync. M is modified, A added and D deleted; UU marks a conflict.
+		Long: `Lists each changed file in a table. The WORKTREE and STORE columns say how
+the file changed on each side since the last sync: new, modified, deleted,
+or - for unchanged. conflict marks a file pull left conflict markers in.
 
 Files that match the include patterns but that moreco leaves alone, because
 the project's own git tracks them or they are symlinks, are only counted;
---all lists them too, marked --.`,
+--all lists them too, marked ignored.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runStatus(cmd.OutOrStdout(), all)

@@ -323,14 +323,14 @@ func TestIgnoredFilesAreCounted(t *testing.T) {
 
 	testgit.WriteFile(t, filepath.Join(main, ".vscode", "launch.json"), "{}\n")
 	out = c.moreco(main, "status")
-	if !strings.Contains(out, "  A  .vscode/launch.json\n") || !strings.Contains(out, "1 matching file ignored") || strings.Contains(out, "tasks.json") {
+	if !strings.Contains(out, "\nWORKTREE   STORE   FILE\nnew        -       .vscode/launch.json\n") || !strings.Contains(out, "1 matching file ignored") || strings.Contains(out, "tasks.json") {
 		t.Fatalf("status with a change:\n%s", out)
 	}
 
 	for _, flag := range []string{"--all", "-a"} {
 		out = c.moreco(main, "status", flag)
-		if !strings.Contains(out, "  -- .vscode/tasks.json  (tracked by the project's git; ignored)\n") ||
-			!strings.Contains(out, "  A  .vscode/launch.json\n") || strings.Contains(out, "matching file ignored") {
+		if !strings.Contains(out, "new        -       .vscode/launch.json\n") ||
+			!strings.Contains(out, "ignored    -       .vscode/tasks.json  (tracked by the project's git)\n") || strings.Contains(out, "matching file ignored") {
 			t.Fatalf("status %s:\n%s", flag, out)
 		}
 	}

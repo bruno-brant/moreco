@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/bruno-brant/moreco/internal/hook"
 	"github.com/bruno-brant/moreco/internal/manifest"
@@ -268,25 +269,40 @@ func runStatus(out io.Writer, all bool) error {
 	if len(shown) == 0 {
 		fmt.Fprintln(out, "no changes")
 	} else {
-		fmt.Fprintln(out, "(first column: this worktree, second: the store; relative to the last sync)")
-	}
-	for _, f := range shown {
-		code := string([]byte{byte(f.Local), byte(f.Store)})
-		note := ""
-		switch {
-		case f.Conflict:
-			code, note = "UU", "  (conflict)"
-		case f.Tracked:
-			code, note = "--", "  (tracked by the project's git; ignored)"
-		case f.Link:
-			code, note = "--", "  (a symlink; moreco only manages real files; ignored)"
+		fmt.Fprintln(out)
+		tw := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
+		fmt.Fprintln(tw, "WORKTREE\tSTORE\tFILE")
+		for _, f := range shown {
+			here, store, note := changeWord(f.Local), changeWord(f.Store), ""
+			switch {
+			case f.Conflict:
+				here = "conflict"
+			case f.Tracked:
+				here, store, note = "ignored", "-", "  (tracked by the project's git)"
+			case f.Link:
+				here, store, note = "ignored", "-", "  (a symlink: moreco only manages real files)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s%s\n", here, store, f.Path, note)
 		}
-		fmt.Fprintf(out, "  %s %s%s\n", code, f.Path, note)
+		tw.Flush()
 	}
 	if ignored > 0 && !all {
 		fmt.Fprintln(out, ignoredLine(ignored, "status"))
 	}
 	return nil
+}
+
+// changeWord names a change since the last sync, for the status table.
+func changeWord(c ops.Change) string {
+	switch c {
+	case ops.New:
+		return "new"
+	case ops.Modified:
+		return "modified"
+	case ops.Removed:
+		return "deleted"
+	}
+	return "-"
 }
 
 func runResolve(out io.Writer, files []string) error {

@@ -156,7 +156,8 @@ func (s *Store) Sync() error {
 	if _, err := gitx.Run(s.Dir, "reset", "--quiet", "--hard", s.remoteRef()); err != nil {
 		return err
 	}
-	_, err = gitx.Run(s.Dir, "clean", "--quiet", "-fd")
+	// -x: also drop ignored files, which older versions could leave behind.
+	_, err = gitx.Run(s.Dir, "clean", "--quiet", "-fdx")
 	return err
 }
 
@@ -356,7 +357,9 @@ func removeEmptyDirs(root string) error {
 // on in the meantime, the local commit is discarded, the clone is synced to
 // the remote, and ErrRemoteAhead is returned.
 func (s *Store) CommitAndPush(message string) (string, error) {
-	if _, err := gitx.Run(s.Dir, "add", "--all"); err != nil {
+	// --force and --no-verify: the store is moreco's own, so the user's
+	// gitignore (a global one often lists .vscode/) and hooks don't apply.
+	if _, err := gitx.Run(s.Dir, "add", "--all", "--force"); err != nil {
 		return "", err
 	}
 	if _, err := gitx.Run(s.Dir, "diff", "--cached", "--quiet"); err == nil {
@@ -364,10 +367,10 @@ func (s *Store) CommitAndPush(message string) (string, error) {
 	} else if gitx.ExitCode(err) != 1 {
 		return "", err
 	}
-	if _, err := gitx.Run(s.Dir, "commit", "--quiet", "-m", message); err != nil {
+	if _, err := gitx.Run(s.Dir, "commit", "--quiet", "--no-verify", "-m", message); err != nil {
 		return "", err
 	}
-	if _, pushErr := gitx.Run(s.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+s.Branch); pushErr != nil {
+	if _, pushErr := gitx.Run(s.Dir, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/"+s.Branch); pushErr != nil {
 		ahead, err := s.remoteMovedOn()
 		if err != nil {
 			return "", fmt.Errorf("%v (and checking the remote failed: %v)", pushErr, err)

@@ -285,3 +285,32 @@ func TestNoLineEndingConversion(t *testing.T) {
 		t.Fatalf("working copy %q / history %q, want %q", got["x.json"], at["x.json"], content)
 	}
 }
+
+// TestCommitIgnoresUserExcludes checks that the user's own gitignore (here a
+// global one listing .vscode/, a common entry) can't keep files out of the
+// store: push used to report success while committing nothing.
+func TestCommitIgnoresUserExcludes(t *testing.T) {
+	testgit.Isolate(t)
+	ignore := filepath.Join(testgit.TempDir(t), "ignore")
+	if err := os.WriteFile(ignore, []byte(".vscode/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testgit.Git(t, "", "config", "--global", "core.excludesFile", ignore)
+
+	remote := testgit.BareRemote(t)
+	a := newStore(t, remote)
+	files := map[string][]byte{".vscode/launch.json": []byte("{}\n")}
+	if err := a.WriteFolder("proj", files); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := a.CommitAndPush("add launch.json")
+	if err != nil || commit == "" {
+		t.Fatalf("commit %q, err %v", commit, err)
+	}
+
+	b := newStore(t, remote)
+	got, err := b.ReadFolder("proj")
+	if err != nil || string(got[".vscode/launch.json"]) != "{}\n" {
+		t.Fatalf("other machine sees %q, %v", got, err)
+	}
+}

@@ -22,11 +22,14 @@ const FileName = "moreco.yaml"
 // CurrentVersion is the manifest format version written by this build.
 const CurrentVersion = 1
 
-// DefaultInclude are the globs a newly linked project manages.
-var DefaultInclude = []string{
-	"**/.vscode/launch.json",
-	"**/.vscode/tasks.json",
-}
+// DefaultInclude are the globs a newly linked project manages: everything
+// in its .vscode folders.
+var DefaultInclude = []string{"**/.vscode/**"}
+
+// DefaultExclude keeps the caches VS Code extensions write into .vscode out
+// of a newly linked project: the C/C++ extension's IntelliSense cache
+// (ipch, often hundreds of MB) and its browse databases.
+var DefaultExclude = []string{"**/.vscode/ipch", "**/.vscode/*.db", "**/.vscode/*.db-*"}
 
 // Manifest is the content of moreco.yaml.
 type Manifest struct {
@@ -255,7 +258,7 @@ func (m *Manifest) Find(id repoid.Identity) (*Repo, MatchKind, error) {
 
 // Link registers a checkout under folder. If the folder exists, the
 // checkout's remotes are added to it (several remotes may share a folder);
-// otherwise a new entry managing DefaultInclude is created. It returns the
+// otherwise a new entry managing DefaultInclude and DefaultExclude is created. It returns the
 // entry and whether the manifest changed.
 func (m *Manifest) Link(folder string, id repoid.Identity) (*Repo, bool, error) {
 	if err := ValidateFolder(folder); err != nil {
@@ -277,7 +280,11 @@ func (m *Manifest) Link(folder string, id repoid.Identity) (*Repo, bool, error) 
 	}
 	changed := false
 	if r == nil {
-		m.Repos = append(m.Repos, Repo{Folder: folder, Include: append([]string(nil), DefaultInclude...)})
+		m.Repos = append(m.Repos, Repo{
+			Folder:  folder,
+			Include: append([]string(nil), DefaultInclude...),
+			Exclude: append([]string(nil), DefaultExclude...),
+		})
 		r = &m.Repos[len(m.Repos)-1]
 		changed = true
 	}

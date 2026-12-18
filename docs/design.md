@@ -1,7 +1,7 @@
 # moreco — design
 
 moreco keeps per-repository editor configuration (starting with VS Code's
-`.vscode/launch.json` and `.vscode/tasks.json`) in a private git repository
+`.vscode` folders) in a private git repository
 of your own, and restores it into any clone or worktree of the project.
 
 ## Problem
@@ -49,8 +49,8 @@ repos:
   - folder: my-monorepo
     remotes: [github.com/acme/my-monorepo]   # normalized remote URLs
     rootCommit: 3f2a…                        # identity check / fallback
-    include: ["**/.vscode/launch.json", "**/.vscode/tasks.json"]
-    exclude: ["legacy"]                      # optional
+    include: ["**/.vscode/**"]                # the default: all of .vscode
+    exclude: ["**/.vscode/ipch", "**/.vscode/*.db", "**/.vscode/*.db-*", "legacy"]
 ```
 
 moreco v0.1 called `include` `files`; that name is still read, and written

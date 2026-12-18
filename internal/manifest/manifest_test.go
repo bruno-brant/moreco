@@ -36,15 +36,21 @@ repos:
       - github.com/acme/api
     rootCommit: aaa
     include:
-      - '**/.vscode/launch.json'
-      - '**/.vscode/tasks.json'
+      - '**/.vscode/**'
+    exclude:
+      - '**/.vscode/ipch'
+      - '**/.vscode/*.db'
+      - '**/.vscode/*.db-*'
   - folder: web
     remotes:
       - github.com/acme/web
     rootCommit: bbb
     include:
-      - '**/.vscode/launch.json'
-      - '**/.vscode/tasks.json'
+      - '**/.vscode/**'
+    exclude:
+      - '**/.vscode/ipch'
+      - '**/.vscode/*.db'
+      - '**/.vscode/*.db-*'
 `
 	if string(data) != want {
 		t.Fatalf("got:\n%s", data)

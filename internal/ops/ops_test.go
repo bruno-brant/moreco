@@ -157,7 +157,9 @@ func TestPushThenPullIntoNewWorktree(t *testing.T) {
 	e := setup(t)
 	write(t, e.main, launch, launchFile(e.main))
 	write(t, e.main, "apps/api/.vscode/tasks.json", "{ /* api tasks */ }\n")
-	write(t, e.main, "apps/api/.vscode/settings.json", "{}\n") // not managed
+	// Extension caches are excluded by default.
+	write(t, e.main, "apps/api/.vscode/ipch/abc/x.ipch", "cache\n")
+	write(t, e.main, "apps/api/.vscode/browse.vc.db", "cache\n")
 	r := e.mustPush(e.main)
 	if got := kinds(r); got != "added:.vscode/launch.json added:apps/api/.vscode/tasks.json" {
 		t.Fatalf("push: %s", got)

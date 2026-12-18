@@ -70,14 +70,14 @@ haven't pulled, and `pull` merges them into your local edits; conflicts get
 git-style markers, then `moreco resolve`. `moreco diff` shows your local
 edits since the last sync; `moreco diff --store` shows what a pull would bring.
 
-By default moreco syncs `.vscode/launch.json` and `.vscode/tasks.json` in
-every folder of the repository. `moreco config --edit` changes that, for
+By default moreco syncs everything in the `.vscode` folders of the
+repository, except the C/C++ extension's caches (`ipch`, `*.db`). `moreco config --edit` changes that, for
 every clone and worktree of the project. It takes `include` and `exclude`
 patterns:
 
 ```yaml
 include:
-  - "**/.vscode/*.json"
+  - "**/.vscode/**"
   - "**/.idea/runConfigurations/*.xml"
 exclude:
   - legacy                        # a folder: everything in it

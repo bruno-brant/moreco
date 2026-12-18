@@ -39,9 +39,11 @@ func TestConfigCommand(t *testing.T) {
 
 	want := `# moreco settings for store folder "mono" (github.com/acme/mono)
 include:
-    - '**/.vscode/launch.json'
-    - '**/.vscode/tasks.json'
-exclude: []
+    - '**/.vscode/**'
+exclude:
+    - '**/.vscode/ipch'
+    - '**/.vscode/*.db'
+    - '**/.vscode/*.db-*'
 `
 	if out := c.moreco(main, "config"); out != want {
 		t.Fatalf("config:\n%s", out)

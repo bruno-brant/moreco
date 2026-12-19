@@ -422,8 +422,12 @@ func TestSeveralStores(t *testing.T) {
 		t.Fatalf("info without moreco.store:\n%s", out)
 	}
 
-	if entries, _ := os.ReadDir(cache); len(entries) != 1 || entries[0].Name() != "moreco" {
-		t.Errorf("the cache holds more than moreco's stores: %v", entries)
+	// Go's caches (GOPATH under HOME, go-build under the user cache) stay
+	// out of the test's directories.
+	for _, d := range []string{filepath.Join(cache, "go"), filepath.Join(userCache, "go-build")} {
+		if _, err := os.Stat(d); err == nil {
+			t.Errorf("%s exists: the binary was built with the test's HOME", d)
+		}
 	}
 
 	// A new project, with two stores and no terminal to ask on, has to say

@@ -115,8 +115,7 @@ next `push`.
 
 | Command | Behaviour |
 |---|---|
-| `moreco init <remote>` | Clone the store locally. |
-| `moreco link [--name]` | Register the current repo in the manifest. |
+| `moreco link [<remote>] [--name]` | Register the current repo in a store's manifest, cloning the store first if needed, and record the store in the repo's git config (`moreco.store`). Without a remote: the store already listing the repo, the only one, or a prompt. |
 | `moreco config [--edit]` | Show, or edit in the user's editor, the project's `include` and `exclude` globs. |
 | `moreco pull [-a]` | Fetch the store and bring managed files up to date, merging with local edits. Ignored files are counted; `--all` lists them. |
 | `moreco push [-a] [-m MSG]` | Copy managed files into the store, commit, push. Ignored files are counted; `--all` lists them. |
@@ -206,7 +205,7 @@ covers every worktree of the repo.
 ## Build order
 
 1. ✅ Store + manifest + repo identity (`internal/store`, `internal/manifest`,
-   `internal/repoid`), with `moreco init`, `link` and `info`.
+   `internal/repoid`), with `moreco link` and `info`.
 2. ✅ Path tokens (`internal/pathtok`).
 3. ✅ Worktree state and the three-way file merge (`internal/worktree`,
    `internal/textmerge`).

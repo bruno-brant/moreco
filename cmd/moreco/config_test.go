@@ -34,8 +34,7 @@ func TestConfigCommand(t *testing.T) {
 	remote := testgit.BareRemote(t)
 	main := testgit.Repo(t)
 	c.git(main, "remote", "add", "origin", "git@github.com:acme/mono.git")
-	c.moreco(main, "init", remote)
-	c.moreco(main, "link")
+	c.moreco(main, "link", remote)
 
 	want := `# moreco settings for store folder "mono" (github.com/acme/mono)
 include:

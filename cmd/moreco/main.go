@@ -22,34 +22,22 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runInit(out io.Writer, remote string) error {
-	dir, err := store.DefaultDir()
-	if err != nil {
-		return err
-	}
-	s, err := store.Init(remote, dir)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "store ready at %s (branch %s)\n", s.Dir, s.Branch)
-	return nil
-}
-
+// openStore opens the store for the current directory's repository.
 func openStore() (*store.Store, error) {
-	dir, err := store.DefaultDir()
-	if err != nil {
-		return nil, err
-	}
-	return store.Open(dir)
+	s, _, err := chooseStore(".")
+	return s, err
 }
 
-func runLink(out io.Writer, name string) error {
+func runLink(out io.Writer, name, storeRemote string) error {
 	id, err := repoid.Identify(".")
 	if err != nil {
 		return err
 	}
-	s, err := openStore()
+	s, err := linkStore(out, storeRemote)
 	if err != nil {
+		return err
+	}
+	if err := rememberStore(id.Root, s); err != nil {
 		return err
 	}
 	unlock, err := s.Lock()
@@ -103,13 +91,13 @@ func runLink(out io.Writer, name string) error {
 }
 
 func runInfo(out io.Writer) error {
-	s, err := openStore()
+	s, why, err := chooseStore(".")
 	if err != nil {
 		return err
 	}
 	remote, _ := s.RemoteURL()
 	head, _ := s.Head()
-	fmt.Fprintf(out, "store:   %s\nremote:  %s\nbranch:  %s\ncommit:  %s\n", s.Dir, remote, s.Branch, head)
+	fmt.Fprintf(out, "store:   %s (%s)\nremote:  %s\nbranch:  %s\ncommit:  %s\n", s.Dir, why, remote, s.Branch, head)
 
 	id, err := repoid.Identify(".")
 	if err != nil {

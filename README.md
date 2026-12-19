@@ -54,8 +54,8 @@ how to install it.
 ## Quick start
 
 ```bash
-moreco init git@github.com:you/my-configs.git   # an empty private repo
-cd ~/src/my-monorepo && moreco link
+cd ~/src/my-monorepo
+moreco link git@github.com:you/my-configs.git   # an empty private repo
 moreco push          # save .vscode files to the store
 moreco hook install  # new worktrees pull automatically
 
@@ -83,6 +83,13 @@ exclude:
   - legacy                        # a folder: everything in it
   - "**/.vscode/settings.json"
 ```
+
+Projects can live in different stores, say work and personal ones: link
+each to its own with `moreco link <store-remote>`. moreco records the
+choice in the project's git config (`moreco.store`), so every command, in
+every worktree, uses the right store. On a new machine, linking again is
+all it takes. A plain `moreco link` with several stores on the machine asks
+which one a new project goes to.
 
 Folders of dependencies, build output and caches (`node_modules`, `vendor`,
 `.venv`, Rust's `target`, ...) are skipped unless a pattern names them, as

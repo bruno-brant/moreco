@@ -22,22 +22,6 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runInit(out io.Writer, remote string) error {
-	dir, err := initDir(remote)
-	if err != nil {
-		return err
-	}
-	s, err := store.Init(remote, dir)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "store ready at %s (branch %s)\n", s.Dir, s.Branch)
-	if stores, err := store.Local(); err == nil && len(stores) > 1 {
-		fmt.Fprintf(out, "this machine has %d stores: link a project to this one with `moreco link %s`\n", len(stores), remote)
-	}
-	return nil
-}
-
 // openStore opens the store for the current directory's repository.
 func openStore() (*store.Store, error) {
 	s, _, err := chooseStore(".")

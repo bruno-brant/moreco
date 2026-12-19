@@ -101,7 +101,7 @@ func storeListing(stores []*store.Store, id repoid.Identity) (*store.Store, erro
 	return nil, nil
 }
 
-// initDir is where `moreco link remote` (or init) clones the store: $MORECO_STORE,
+// initDir is where `moreco link remote` clones the store: $MORECO_STORE,
 // an existing clone of remote, the default location if it is free, or a
 // directory of its own under <user cache dir>/moreco/stores.
 func initDir(remote string) (string, error) {

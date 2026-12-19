@@ -76,29 +76,6 @@ Stores are cloned to the user cache directory, or to $MORECO_STORE.`,
 	})
 
 	root.AddCommand(
-		&cobra.Command{
-			Use:    "init <remote>",
-			Short:  "Set up a store from a git remote you control",
-			Hidden: true, // `moreco link <remote>` sets up the store too
-			Long: `Clones a store, a git repository you own (an empty private one is fine), to
-the user cache directory, or to $MORECO_STORE if set, and adds its
-moreco.yaml if it's missing. "moreco link <remote>" does this too.`,
-			Example: "  moreco init git@github.com:you/my-configs.git",
-			Args: func(_ *cobra.Command, args []string) error {
-				switch len(args) {
-				case 0:
-					return usageErr("missing the store's git remote")
-				case 1:
-					return nil
-				}
-				return usageErr("expected one argument, the store's git remote")
-			},
-			ValidArgsFunction: cobra.NoFileCompletions,
-			RunE: func(cmd *cobra.Command, args []string) error {
-				fmt.Fprintln(cmd.ErrOrStderr(), "moreco: `moreco init` is deprecated: `moreco link <remote>` in a project sets up the store too")
-				return runInit(cmd.OutOrStdout(), args[0])
-			},
-		},
 		linkCmd(),
 		&cobra.Command{
 			Use:   "info",

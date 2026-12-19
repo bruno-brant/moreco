@@ -64,8 +64,7 @@ func TestHookRestoresFilesIntoNewWorktrees(t *testing.T) {
 	remote := testgit.BareRemote(t)
 	main := testgit.Repo(t)
 	c.git(main, "remote", "add", "origin", "git@github.com:acme/mono.git")
-	c.moreco(main, "init", remote)
-	if out := c.moreco(main, "link"); !strings.Contains(out, "moreco hook install") {
+	if out := c.moreco(main, "link", remote); !strings.Contains(out, "moreco hook install") {
 		t.Errorf("link should suggest the hook:\n%s", out)
 	}
 	launch := func(root string) string {
@@ -146,7 +145,11 @@ func TestHookIgnoresUnlinkedRepos(t *testing.T) {
 	c := cli{t, buildBinary(t)}
 	repo := testgit.Repo(t)
 	c.git(repo, "remote", "add", "origin", "git@github.com:acme/unlinked.git")
-	c.moreco(repo, "init", testgit.BareRemote(t))
+	// The store exists, with another project in it.
+	other := testgit.Repo(t)
+	c.git(other, "commit", "--quiet", "--amend", "-m", "another history")
+	c.git(other, "remote", "add", "origin", "git@github.com:acme/other.git")
+	c.moreco(other, "link", testgit.BareRemote(t))
 	c.moreco(repo, "hook", "install")
 	out := c.git(repo, "worktree", "add", "-b", "x", filepath.Join(testgit.TempDir(t), "x"))
 	if strings.Contains(out, "moreco") {
@@ -160,8 +163,7 @@ func TestDiffCommand(t *testing.T) {
 	c := cli{t, buildBinary(t)}
 	repo := testgit.Repo(t)
 	c.git(repo, "remote", "add", "origin", "git@github.com:acme/mono.git")
-	c.moreco(repo, "init", testgit.BareRemote(t))
-	c.moreco(repo, "link")
+	c.moreco(repo, "link", testgit.BareRemote(t))
 	file := filepath.Join(repo, ".vscode", "launch.json")
 	testgit.WriteFile(t, file, "{\n\t\"port\": 1\n}\n")
 	c.moreco(repo, "push")
@@ -269,8 +271,7 @@ func TestUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"init"}, "moreco init: missing the store's git remote\nRun \"moreco init --help\" for usage.\n"},
-		{[]string{"init", "a", "b"}, "moreco init: expected one argument"},
+		{[]string{"init"}, "moreco: unknown command \"init\""},
 		{[]string{"link", "a", "b"}, "moreco link: expected at most one argument"},
 		{[]string{"link", "--bogus"}, "moreco link: unknown flag: --bogus\n"},
 		{[]string{"push", "-m"}, "moreco push: flag needs an argument"},
@@ -309,8 +310,7 @@ func TestIgnoredFilesAreCounted(t *testing.T) {
 	remote := testgit.BareRemote(t)
 	main := testgit.Repo(t)
 	c.git(main, "remote", "add", "origin", "git@github.com:acme/mono.git")
-	c.moreco(main, "init", remote)
-	c.moreco(main, "link")
+	c.moreco(main, "link", remote)
 	// The project's git tracks tasks.json, so moreco leaves it alone.
 	testgit.WriteFile(t, filepath.Join(main, ".vscode", "tasks.json"), "{}\n")
 	c.git(main, "add", ".vscode/tasks.json")

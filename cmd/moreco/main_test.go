@@ -357,6 +357,9 @@ func TestIgnoredFilesAreCounted(t *testing.T) {
 // finds the right store.
 func TestSeveralStores(t *testing.T) {
 	testgit.Isolate(t)
+	// Build before moving HOME: go would put its module cache there, whose
+	// read-only files the test's cleanup can't remove.
+	c := cli{t, buildBinary(t)}
 	cache := testgit.TempDir(t)
 	t.Setenv("MORECO_STORE", "")
 	t.Setenv("XDG_CACHE_HOME", cache) // os.UserCacheDir on Linux,
@@ -366,7 +369,6 @@ func TestSeveralStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := cli{t, buildBinary(t)}
 	work, personal := testgit.BareRemote(t), testgit.BareRemote(t)
 	project := func(remote string) string {
 		dir := testgit.Repo(t)
@@ -418,6 +420,10 @@ func TestSeveralStores(t *testing.T) {
 	c.git(blog, "config", "--unset", "moreco.store")
 	if out := c.moreco(blog, "info"); !strings.Contains(out, "(the store that lists this repository)") || !strings.Contains(out, "folder:  blog") {
 		t.Fatalf("info without moreco.store:\n%s", out)
+	}
+
+	if entries, _ := os.ReadDir(cache); len(entries) != 1 || entries[0].Name() != "moreco" {
+		t.Errorf("the cache holds more than moreco's stores: %v", entries)
 	}
 
 	// A new project, with two stores and no terminal to ask on, has to say

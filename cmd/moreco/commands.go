@@ -58,13 +58,12 @@ func newRootCmd(out, errOut io.Writer) *cobra.Command {
 ...) in a private git repository, the store, and restores it into any clone
 or worktree.
 
-Getting started:
-  moreco init git@github.com:you/my-configs.git   # once per machine
-  cd ~/src/my-project && moreco link              # once per project
+Getting started, in your project:
+  moreco link git@github.com:you/my-configs.git   # once per project and machine
   moreco push                                     # save .vscode files
   moreco hook install                             # new worktrees pull them
 
-The store is cloned to $MORECO_STORE, or to the user cache directory.`,
+Stores are cloned to the user cache directory, or to $MORECO_STORE.`,
 		Version:       versionString(),
 		SilenceErrors: true, // run prints them
 		SilenceUsage:  true,
@@ -78,11 +77,12 @@ The store is cloned to $MORECO_STORE, or to the user cache directory.`,
 
 	root.AddCommand(
 		&cobra.Command{
-			Use:   "init <remote>",
-			Short: "Set up the store from a git remote you control",
-			Long: `Clones the store, a git repository you own (an empty private one is fine),
-to the user cache directory, or to $MORECO_STORE if set, and adds its
-moreco.yaml if it's missing. Run it once on each machine.`,
+			Use:    "init <remote>",
+			Short:  "Set up a store from a git remote you control",
+			Hidden: true, // `moreco link <remote>` sets up the store too
+			Long: `Clones a store, a git repository you own (an empty private one is fine), to
+the user cache directory, or to $MORECO_STORE if set, and adds its
+moreco.yaml if it's missing. "moreco link <remote>" does this too.`,
 			Example: "  moreco init git@github.com:you/my-configs.git",
 			Args: func(_ *cobra.Command, args []string) error {
 				switch len(args) {
@@ -95,6 +95,7 @@ moreco.yaml if it's missing. Run it once on each machine.`,
 			},
 			ValidArgsFunction: cobra.NoFileCompletions,
 			RunE: func(cmd *cobra.Command, args []string) error {
+				fmt.Fprintln(cmd.ErrOrStderr(), "moreco: `moreco init` is deprecated: `moreco link <remote>` in a project sets up the store too")
 				return runInit(cmd.OutOrStdout(), args[0])
 			},
 		},
@@ -159,17 +160,38 @@ the project's own git tracks them or they are symlinks, are only counted;
 func linkCmd() *cobra.Command {
 	var name string
 	cmd := &cobra.Command{
-		Use:   "link",
-		Short: "Register the current repository in the store",
-		Long: `Records the repository's remotes and first commit in moreco.yaml, under a
-store folder that holds its files. Clones and worktrees of the same project
-find the folder by either one.
+		Use:   "link [<store-remote>]",
+		Short: "Register the current repository in a store",
+		Long: `Records the repository's remotes and first commit in the store's
+moreco.yaml, under a store folder that holds its files. Clones and worktrees
+of the same project find the folder by either one.
+
+The store is a git repository you own (an empty private one is fine), given
+by its remote. It's cloned to the user cache directory the first time, so
+linking is all a new machine needs. Projects can use different stores, say
+work and personal ones.
 
 Without --name, a folder already holding this project is reused (and gains
-this clone's remote); otherwise one is named after the remote.`,
-		Args: noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runLink(cmd.OutOrStdout(), name)
+this clone's remote); otherwise one is named after the remote.
+
+The store is recorded in the repository's git config (moreco.store), so
+every later command, in any of its worktrees, uses it. Without a remote,
+link uses the store the project is already in, or the only one on this
+machine; with several, it asks which one a new project goes to.`,
+		Example: "  moreco link git@github.com:you/my-configs.git\n  moreco link",
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return usageErr("expected at most one argument, the store's git remote")
+			}
+			return nil
+		},
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			remote := ""
+			if len(args) == 1 {
+				remote = args[0]
+			}
+			return runLink(cmd.OutOrStdout(), name, remote)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the `name` of the store folder for this repository")

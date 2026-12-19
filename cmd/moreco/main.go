@@ -23,7 +23,7 @@ func main() {
 }
 
 func runInit(out io.Writer, remote string) error {
-	dir, err := store.DefaultDir()
+	dir, err := initDir(remote)
 	if err != nil {
 		return err
 	}
@@ -32,24 +32,28 @@ func runInit(out io.Writer, remote string) error {
 		return err
 	}
 	fmt.Fprintf(out, "store ready at %s (branch %s)\n", s.Dir, s.Branch)
+	if stores, err := store.Local(); err == nil && len(stores) > 1 {
+		fmt.Fprintf(out, "this machine has %d stores: link a project to this one with `moreco link %s`\n", len(stores), remote)
+	}
 	return nil
 }
 
+// openStore opens the store for the current directory's repository.
 func openStore() (*store.Store, error) {
-	dir, err := store.DefaultDir()
-	if err != nil {
-		return nil, err
-	}
-	return store.Open(dir)
+	s, _, err := chooseStore(".")
+	return s, err
 }
 
-func runLink(out io.Writer, name string) error {
+func runLink(out io.Writer, name, storeRemote string) error {
 	id, err := repoid.Identify(".")
 	if err != nil {
 		return err
 	}
-	s, err := openStore()
+	s, err := linkStore(out, storeRemote)
 	if err != nil {
+		return err
+	}
+	if err := rememberStore(id.Root, s); err != nil {
 		return err
 	}
 	unlock, err := s.Lock()
@@ -103,13 +107,13 @@ func runLink(out io.Writer, name string) error {
 }
 
 func runInfo(out io.Writer) error {
-	s, err := openStore()
+	s, why, err := chooseStore(".")
 	if err != nil {
 		return err
 	}
 	remote, _ := s.RemoteURL()
 	head, _ := s.Head()
-	fmt.Fprintf(out, "store:   %s\nremote:  %s\nbranch:  %s\ncommit:  %s\n", s.Dir, remote, s.Branch, head)
+	fmt.Fprintf(out, "store:   %s (%s)\nremote:  %s\nbranch:  %s\ncommit:  %s\n", s.Dir, why, remote, s.Branch, head)
 
 	id, err := repoid.Identify(".")
 	if err != nil {

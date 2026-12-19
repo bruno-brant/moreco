@@ -30,17 +30,35 @@ type Store struct {
 	Branch string
 }
 
-// DefaultDir is where the store is cloned: $MORECO_STORE if set, otherwise
-// <user cache dir>/moreco/store.
-func DefaultDir() (string, error) {
+// EnvDir is $MORECO_STORE as an absolute path, or "" when it is not set. It
+// overrides every other way of choosing a store.
+func EnvDir() (string, error) {
 	if d := os.Getenv("MORECO_STORE"); d != "" {
 		return filepath.Abs(d)
 	}
+	return "", nil
+}
+
+// Root is <user cache dir>/moreco, which holds the store clones.
+func Root() (string, error) {
 	c, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(c, "moreco", "store"), nil
+	return filepath.Join(c, "moreco"), nil
+}
+
+// DefaultDir is where the first store is cloned: $MORECO_STORE if set,
+// otherwise <user cache dir>/moreco/store.
+func DefaultDir() (string, error) {
+	if d, err := EnvDir(); d != "" || err != nil {
+		return d, err
+	}
+	root, err := Root()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "store"), nil
 }
 
 // Init clones remote into dir and makes sure it is a moreco store, creating
@@ -57,7 +75,7 @@ func Init(remote, dir string) (*Store, error) {
 			return nil, err
 		}
 		if existing != remote {
-			return nil, fmt.Errorf("a store is already set up at %s for %s; remove it or set MORECO_STORE to use another location", dir, existing)
+			return nil, fmt.Errorf("a store is already set up at %s for %s; remove it or use another location", dir, existing)
 		}
 		return s, s.ensureManifest()
 	}
@@ -100,7 +118,7 @@ func (s *Store) ensureManifest() error {
 // Open opens an existing local store clone.
 func Open(dir string) (*Store, error) {
 	if fi, err := os.Stat(filepath.Join(dir, ".git")); err != nil || !fi.IsDir() {
-		return nil, fmt.Errorf("no moreco store at %s (run `moreco init <remote>`)", dir)
+		return nil, fmt.Errorf("no moreco store at %s (run `moreco link <store-remote>` in a project)", dir)
 	}
 	branch, err := gitx.Run(dir, "symbolic-ref", "--short", "HEAD")
 	if err != nil {

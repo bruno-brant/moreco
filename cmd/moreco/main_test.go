@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bruno-brant/moreco/internal/store"
 	"github.com/bruno-brant/moreco/internal/testgit"
 )
 
@@ -253,8 +254,8 @@ func TestHelp(t *testing.T) {
 	// The overview lists the commands in workflow order.
 	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"--help"}} {
 		code, out, _ := runMoreco(args...)
-		if code != 0 || !strings.Contains(out, "Getting started:") || !strings.Contains(out, "  completion ") ||
-			strings.Index(out, "\n  init ") > strings.Index(out, "\n  push ") {
+		if code != 0 || !strings.Contains(out, "Getting started") || !strings.Contains(out, "  completion ") ||
+			strings.Contains(out, "\n  init ") || strings.Index(out, "\n  link ") > strings.Index(out, "\n  push ") {
 			t.Errorf("moreco %v: exit %d\n%s", args, code, out)
 		}
 	}
@@ -270,6 +271,7 @@ func TestUsageErrors(t *testing.T) {
 	}{
 		{[]string{"init"}, "moreco init: missing the store's git remote\nRun \"moreco init --help\" for usage.\n"},
 		{[]string{"init", "a", "b"}, "moreco init: expected one argument"},
+		{[]string{"link", "a", "b"}, "moreco link: expected at most one argument"},
 		{[]string{"link", "--bogus"}, "moreco link: unknown flag: --bogus\n"},
 		{[]string{"push", "-m"}, "moreco push: flag needs an argument"},
 		{[]string{"diff", "-U", "x"}, "moreco diff: invalid argument \"x\""},
@@ -347,5 +349,107 @@ func TestIgnoredFilesAreCounted(t *testing.T) {
 	out = c.moreco(main, "push", "-a")
 	if !strings.Contains(out, "  skipped   .vscode/tasks.json  (tracked by the project's git)\n") || strings.Contains(out, "matching file ignored") {
 		t.Fatalf("push -a:\n%s", out)
+	}
+}
+
+// TestSeveralStores links two projects to two stores with `moreco link
+// <remote>` alone, and checks that every later command, in a worktree too,
+// finds the right store.
+func TestSeveralStores(t *testing.T) {
+	testgit.Isolate(t)
+	cache := testgit.TempDir(t)
+	t.Setenv("MORECO_STORE", "")
+	t.Setenv("XDG_CACHE_HOME", cache) // os.UserCacheDir on Linux,
+	t.Setenv("HOME", cache)           // macOS
+	t.Setenv("LocalAppData", cache)   // and Windows
+	userCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cli{t, buildBinary(t)}
+	work, personal := testgit.BareRemote(t), testgit.BareRemote(t)
+	project := func(remote string) string {
+		dir := testgit.Repo(t)
+		// Its own first commit, so moreco doesn't take it for another
+		// project's clone.
+		c.git(dir, "commit", "--quiet", "--amend", "-m", "initial "+remote)
+		c.git(dir, "remote", "add", "origin", remote)
+		return dir
+	}
+	api := project("git@github.com:acme/api.git")
+	blog := project("git@github.com:me/blog.git")
+
+	// link sets the store up: no init needed. The first store is the
+	// default one; the second gets a directory of its own.
+	defaultStore := filepath.Join(userCache, "moreco", "store")
+	if out := c.moreco(api, "link", work); !strings.Contains(out, "store ready at "+defaultStore) || !strings.Contains(out, `linked to "api"`) {
+		t.Fatalf("link api:\n%s", out)
+	}
+	out := c.moreco(blog, "link", personal)
+	if !strings.Contains(out, "store ready at "+filepath.Join(userCache, "moreco", "stores")) || !strings.Contains(out, `linked to "blog"`) {
+		t.Fatalf("link blog:\n%s", out)
+	}
+	if got := strings.TrimSpace(c.git(api, "config", "moreco.store")); got != defaultStore {
+		t.Fatalf("api's moreco.store = %q, want %q", got, defaultStore)
+	}
+	blogStore := strings.TrimSpace(c.git(blog, "config", "moreco.store"))
+
+	testgit.WriteFile(t, filepath.Join(api, ".vscode", "launch.json"), "{}\n")
+	testgit.WriteFile(t, filepath.Join(blog, ".vscode", "tasks.json"), "{}\n")
+	c.moreco(api, "push")
+	c.moreco(blog, "push")
+	if ls := c.git(defaultStore, "ls-files"); !strings.Contains(ls, "api/.vscode/launch.json") || strings.Contains(ls, "blog/") {
+		t.Fatalf("work store:\n%s", ls)
+	}
+	if ls := c.git(blogStore, "ls-files"); !strings.Contains(ls, "blog/.vscode/tasks.json") || strings.Contains(ls, "api/") {
+		t.Fatalf("personal store:\n%s", ls)
+	}
+
+	// A worktree shares the repository's git config, so it uses the store.
+	wt := filepath.Join(testgit.TempDir(t), "blog-wt")
+	c.git(blog, "worktree", "add", "--quiet", wt)
+	c.moreco(wt, "pull")
+	if _, err := os.Stat(filepath.Join(wt, ".vscode", "tasks.json")); err != nil {
+		t.Fatalf("worktree pull: %v", err)
+	}
+
+	// A clone that never ran link (a new machine) finds its store by the
+	// manifests.
+	c.git(blog, "config", "--unset", "moreco.store")
+	if out := c.moreco(blog, "info"); !strings.Contains(out, "(the store that lists this repository)") || !strings.Contains(out, "folder:  blog") {
+		t.Fatalf("info without moreco.store:\n%s", out)
+	}
+
+	// A new project, with two stores and no terminal to ask on, has to say
+	// which store it goes to.
+	other := project("git@github.com:acme/other.git")
+	if out := c.cmd(other, nil, true, c.bin, "link"); !strings.Contains(out, "this machine has 2 stores and none lists this repository yet: pick one with `moreco link <store-remote>`") {
+		t.Fatalf("link with several stores:\n%s", out)
+	}
+	if out := c.moreco(other, "link", work); !strings.Contains(out, `linked to "other"`) || strings.Contains(out, "store ready") {
+		t.Fatalf("link to an existing store:\n%s", out)
+	}
+}
+
+func TestPickStore(t *testing.T) {
+	stores := []*store.Store{{Dir: "one"}, {Dir: "two"}, {Dir: "three"}}
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"\n", "one"},
+		{"2\n", "two"},
+		{"x\n9\n3\n", "three"}, // asks again after a bad answer
+		{"", ""},               // end of input: no choice
+		{"9", ""},
+	} {
+		var out strings.Builder
+		s, err := pickStore(strings.NewReader(tc.in), &out, stores)
+		got := ""
+		if err == nil {
+			got = s.Dir
+		}
+		if got != tc.want {
+			t.Errorf("answers %q: got %q (%v), want %q\n%s", tc.in, got, err, tc.want, out.String())
+		}
 	}
 }
